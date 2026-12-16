@@ -1,0 +1,17 @@
+node_modules/
+.next/
+.vercel/
+.local-data/
+.env*
+!.env.example
+next-env.d.ts
+*.tsbuildinfo
+.DS_Store
+
+# Keep chat backups and local media out of version control.
+export/
+exports/
+*.zip
+_chat.txt
+whatsapp_chat_table.csv
+tagged_photos/

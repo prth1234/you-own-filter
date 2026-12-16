@@ -1,0 +1,44 @@
+{
+  "name": "your-own-filter",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "seed": "node --env-file-if-exists=.env.local scripts/seed.mjs",
+    "check": "tsc --noEmit"
+  },
+  "description": "A private, searchable archive for saves from WhatsApp and everywhere else.",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@openai/apps-sdk-ui": "^0.2.2",
+    "@supabase/supabase-js": "^2.120.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "csv-parse": "^7.0.3",
+    "lucide-react": "^1.93.0",
+    "next": "^16.5.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "@openai/apps-sdk-ui": {
+      "lodash": "4.18.1"
+    },
+    "katex": "0.19.1"
+  },
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/prth1234/you-own-filter.git"
+  }
+}
