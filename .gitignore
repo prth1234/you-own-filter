@@ -7,6 +7,10 @@ node_modules/
 next-env.d.ts
 *.tsbuildinfo
 .DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+LocalArchive.json
 
 # Keep chat backups and local media out of version control.
 export/

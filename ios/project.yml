@@ -1,0 +1,60 @@
+name: YourOwnFilter
+options:
+  deploymentTarget:
+    iOS: '18.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+targets:
+  YourOwnFilter:
+    type: application
+    platform: iOS
+    sources:
+      - path: YourOwnFilter
+      - path: ../lib/categories.json
+        buildPhase: resources
+      - path: ../lib/keyword-rules.json
+        buildPhase: resources
+    info:
+      path: YourOwnFilter-Info.plist
+      properties:
+        CFBundleDisplayName: Your Own Filter
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSCameraUsageDescription: Take photos to save in your archive.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yourownfilter.archive
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: '1,2'
+        CURRENT_PROJECT_VERSION: '1'
+        MARKETING_VERSION: '1.0'
+  YourOwnFilterUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [YourOwnFilterUITests]
+    dependencies:
+      - target: YourOwnFilter
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.yourownfilter.archive.uitests
+schemes:
+  YourOwnFilter:
+    build:
+      targets:
+        YourOwnFilter: all
+    test:
+      targets:
+        - YourOwnFilterUITests

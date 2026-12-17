@@ -170,8 +170,7 @@ function Edit({ message, close, save, aiEnabled }: { message: Message; close: ()
 
 function Metadata({ message, edit }: { message: Message; edit: (item: Message) => void }) {
   return <div className="message-meta">
-    <code>{message.id}</code>
-    <span className="category-pill">{categories[message.category]}</span>
+    {message.category !== 'GN' && <span className="category-pill">{categories[message.category]}</span>}
     <time dateTime={message.created_at}>{timeLabel(message.created_at)}</time>
     <button className="icon-button edit-message" aria-label={`Edit ${message.id}`} title="Edit tag or category" onClick={() => edit(message)}><Pencil size={14} /></button>
   </div>;
@@ -202,18 +201,18 @@ function Bubble({ group, active, edit, open }: {
 }) {
   const first = group[0];
   const isImage = first.kind === 'image';
+  const photoOnly = isImage && group.every(item => !item.text.trim());
   const sharedCaption = group.every(item => item.text === first.text);
   const sharedCategory = group.every(item => item.category === first.category);
-  return <article className={`bubble ${isImage ? 'bubble-photo' : ''} ${group.length > 1 ? 'bubble-album' : ''} ${group.some(item => item.uid === active) ? 'highlight' : ''}`}>
+  return <article className={`bubble ${isImage ? 'bubble-photo' : ''} ${photoOnly ? 'photo-only' : ''} ${group.length > 1 ? 'bubble-album' : ''} ${group.some(item => item.uid === active) ? 'highlight' : ''}`}>
     {isImage ? <>
       <div className={`photo-grid ${group.length > 1 ? 'album-grid' : ''}`}>
         {group.map(message => <div className={`photo-item ${message.uid === active ? 'photo-highlight' : ''}`} key={message.uid} id={'msg-' + message.uid}>
           <button type="button" className="photo-button" onClick={() => open(message.uid)} aria-label={`Open photo ${message.id}`}>
             <img loading="lazy" src={media(message, '?thumb=1')} alt={message.text || `Saved photo ${message.id}`} />
-            {group.length > 1 && <code>{message.id}</code>}
           </button>
-          {group.length > 1 && <div className="album-item-meta" title={`${categories[message.category]} · ${timeLabel(message.created_at)}`}>
-            {!sharedCategory && <span className="category-pill">{categories[message.category]}</span>}
+          {group.length > 1 && <div className="album-item-meta">
+            {!sharedCategory && message.category !== 'GN' && <span className="category-pill">{categories[message.category]}</span>}
             <time dateTime={message.created_at}>{timeLabel(message.created_at)}</time>
             <button className="icon-button" aria-label={`Edit ${message.id}`} title="Edit tag or category" onClick={() => edit(message)}><Pencil size={13} /></button>
           </div>}
@@ -222,7 +221,7 @@ function Bubble({ group, active, edit, open }: {
       </div>
       {sharedCaption && first.text && <p className="message-text">{first.text}</p>}
       {group.length === 1 ? <Metadata message={first} edit={edit} />
-        : <div className="album-footer">{sharedCategory && <span className="category-pill">{categories[first.category]}</span>}<span>{group.length} photos</span></div>}
+        : <div className="album-footer">{sharedCategory && first.category !== 'GN' && <span className="category-pill">{categories[first.category]}</span>}<span>{group.length} photos</span></div>}
     </> : <div id={'msg-' + first.uid}>
       {first.kind === 'link' && <ExternalCard message={first} />}
       {first.kind === 'pdf' && first.object_path && <PdfCard message={first} />}
@@ -419,6 +418,13 @@ function Composer({ append, aiEnabled }: { append: (messages: Message[]) => void
         </div>
         <textarea ref={body} aria-label="Write a note or paste a link" placeholder={photos.length ? 'Add a tag or caption…' : 'Write a note or paste a link…'}
           rows={1} maxLength={8000} value={text} disabled={busy} onChange={event => { resetBatch(); setText(event.target.value); }}
+          onPaste={event => {
+            const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
+            if (images.length) {
+              event.preventDefault();
+              attach(images);
+            }
+          }}
           onKeyDown={event => {
             if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
               event.preventDefault(); void submit();
@@ -494,6 +500,7 @@ function Chat({ initialMessages, loadError, dark, toggle, aiEnabled }: {
       if (el) {
         el.scrollIntoView({ block: 'center', inline: 'nearest' });
         pendingJump.current = null;
+        setNewest(current.scrollHeight - current.scrollTop - current.clientHeight < 160);
       }
       return;
     }
@@ -720,8 +727,8 @@ function Chat({ initialMessages, loadError, dark, toggle, aiEnabled }: {
         </div>)}
       </div>
       {!showResults && !newest && <button className="jump-latest" onClick={() => {
-        if (feed.current) feed.current.scrollTo({ top: feed.current.scrollHeight, behavior: 'smooth' });
-      }} aria-label="Jump to latest" title="Jump to latest"><ArrowDown size={17} /> Latest</button>}
+        if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+      }} aria-label="Jump to latest" title="Jump to latest"><ArrowDown size={17} /></button>}
       {notice && <div className="toast" role="status"><Check size={16} />{notice}</div>}
       <Composer append={append} aiEnabled={aiEnabled} />
     </section>

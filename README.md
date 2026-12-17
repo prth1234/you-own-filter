@@ -2,7 +2,7 @@
 
 **Turn the things you save for later into an archive you can actually search.**
 
-A private, self-hosted web app for notes, links, photos, and PDFs. Import a WhatsApp export, then use the same chat-style timeline to save new things. Find something by its words, reference ID, category, or file type. Use it for reading lists, personal research, trip planning, recipes, project ideas, or whatever you already message to yourself.
+A private archive for notes, links, photos, and PDFs, with a web app and a native iPhone and iPad client. Import a WhatsApp export, then use the same chat-style timeline to save new things. Find something by its words, reference ID, category, or file type. Use it for reading lists, personal research, trip planning, recipes, project ideas, or whatever you already message to yourself.
 
 ---
 
@@ -10,10 +10,10 @@ A private, self-hosted web app for notes, links, photos, and PDFs. Import a What
 
 - **Import a WhatsApp export** from iOS or Android. Keep the conversation order, supported photos, PDFs, links, and multiline notes.
 - **Search the whole archive.** Search by words, exact reference ID, or phone number. Open a result to jump to its original place in the timeline.
-- **Browse and filter.** Filter by notes, photos, links, PDFs, and general-purpose categories. Older history loads as you scroll. The **Latest** button takes you back to the bottom.
-- **Keep saving.** Drop photos into the composer, paste a link, or write a note. Edit an item's category or caption later.
+- **Browse and filter.** Filter by notes, photos, links, PDFs, and general-purpose categories. The chat keeps captions and meaningful category labels visible. Use the centered down arrow to jump to the latest message.
+- **Keep saving.** Paste a photo or link into the composer, choose photos from your library, or write a note. Edit an item's category or caption later.
 - **Get category suggestions.** Use local keyword suggestions or enable optional OpenAI suggestions. You can review and change a suggested category before saving.
-- **Use it on desktop or phone.** The password-protected website supports light and dark themes. On iPhone, Safari can add the site to your Home Screen.
+- **Use it across devices.** Sign in to the same archive from your laptop, iPhone, or iPad. The web app can also be added to the Home Screen in Safari.
 
 ## Run it locally
 
@@ -66,6 +66,13 @@ The hosted setup uses Vercel, Supabase Postgres, and a private Supabase Storage 
 
 Media stays in a private bucket. Attachment requests are checked by the app and receive a short-lived signed URL. Keep the Supabase secret key, OpenAI key, real exports, and `.local-data/` out of version control. Save only conversations and files you're authorized to store.
 
+## **Run the native app on iPhone or iPad**
+
+- Open [`ios/YourOwnFilter.xcodeproj`](ios/YourOwnFilter.xcodeproj) in Xcode and select the `YourOwnFilter` scheme. The client targets iOS and iPadOS 18 or later.
+- For the simulator, start the web app locally on port `3000`. The native client defaults to `http://127.0.0.1:3000` in the simulator.
+- For a physical device, select your signing team in Xcode and choose a bundle identifier you control. Build to the connected device, then enter your archive's HTTPS URL and owner password.
+- Read the [iOS test instructions](ios/README.md) to run against a disposable archive.
+
 ## Code map
 
 | Path | Purpose |
@@ -74,5 +81,6 @@ Media stays in a private bucket. Attachment requests are checked by the app and 
 | `lib/` | Categories, keyword suggestions, optional AI, storage, and auth |
 | `scripts/whatsapp.mjs` and `scripts/seed.mjs` | WhatsApp parser, media import, and optional bulk categorization |
 | `supabase/schema.sql` | Private storage, archive tables, and sequential IDs |
+| `ios/` | Native SwiftUI client and simulator UI test |
 
 Run `npm run check` for TypeScript checks and `npm run build` for a production build.

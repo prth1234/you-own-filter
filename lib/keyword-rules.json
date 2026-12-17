@@ -1,0 +1,50 @@
+[
+  {
+    "category": "TS",
+    "pattern": "\\b(todo|to.do|remind|deadline|follow.up)\\b"
+  },
+  {
+    "category": "WK",
+    "pattern": "\\b(project|meeting|agenda|client|roadmap|sprint)\\b"
+  },
+  {
+    "category": "LE",
+    "pattern": "\\b(course|tutorial|research|study|lecture|reading list)\\b"
+  },
+  {
+    "category": "ID",
+    "pattern": "\\b(idea|inspiration|brainstorm|prototype)\\b"
+  },
+  {
+    "category": "SH",
+    "pattern": "\\b(shopping|wishlist|buy|product|discount|amazon|flipkart)\\b"
+  },
+  {
+    "category": "TR",
+    "pattern": "\\b(travel|flight|hotel|itinerary|trip|reservation|maps\\.google)\\b"
+  },
+  {
+    "category": "FD",
+    "pattern": "\\b(recipe|ingredients|restaurant|cooking|meal|dinner)\\b"
+  },
+  {
+    "category": "PE",
+    "pattern": "\\b(contact|phone number|email address|call at)\\b"
+  },
+  {
+    "category": "FN",
+    "pattern": "\\b(invoice|budget|receipt|tax|payment|expense)\\b"
+  },
+  {
+    "category": "HL",
+    "pattern": "\\b(workout|fitness|exercise|appointment|health)\\b"
+  },
+  {
+    "category": "DC",
+    "pattern": "\\b(document|certificate|contract|manual|policy)\\b"
+  },
+  {
+    "category": "ME",
+    "pattern": "\\b(movie|podcast|music|playlist|youtube|instagram|reel)\\b"
+  }
+]
