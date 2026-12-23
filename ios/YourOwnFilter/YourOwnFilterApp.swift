@@ -1064,14 +1064,10 @@ private struct LinkIconBadge: View {
     var size: CGFloat = 38
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(meta.tint.opacity(0.55), lineWidth: 1)
-            Image(systemName: meta.symbol)
-                .font(.system(size: size * 0.40, weight: .semibold))
-                .foregroundStyle(meta.tint)
-        }
-        .frame(width: size, height: size)
+        Image(systemName: meta.symbol)
+            .font(.system(size: size * 0.44, weight: .semibold))
+            .foregroundStyle(meta.tint)
+            .frame(width: size * 0.85, height: size * 0.85)
     }
 }
 
