@@ -449,13 +449,12 @@ private struct BrandLogo: View {
     let size: CGFloat
     var body: some View {
         Image("AppLogo")
+            .renderingMode(.template)
             .resizable()
             .interpolation(.high)
             .scaledToFit()
+            .foregroundStyle(.primary)
             .frame(width: size, height: size)
-            .background(Color.white, in: Circle())
-            .clipShape(Circle())
-            .shadow(color: Color(red: 0.02, green: 0.72, blue: 0.30).opacity(0.28), radius: 5, y: 1)
     }
 }
 

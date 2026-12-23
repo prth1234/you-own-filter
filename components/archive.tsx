@@ -6,7 +6,6 @@ import {
   ListFilter, LockKeyhole, LogOut, MessageSquare, Minus, Pencil, Plus, RefreshCw, Search,
   SlidersHorizontal, Trash2, X,
 } from 'lucide-react';
-import { SiStarbucks } from 'react-icons/si';
 import { Button } from '@openai/apps-sdk-ui/components/Button';
 import { Input } from '@openai/apps-sdk-ui/components/Input';
 import {
@@ -90,8 +89,29 @@ function uploadWithProgress(form: FormData, onProgress: (fraction: number) => vo
   });
 }
 
+function HouseLogo({ size = 24 }: { size?: number }) {
+  const y0 = 38;
+  const y1 = 104;
+  const rows = 5;
+  const step = (y1 - y0) / rows;
+  return <svg viewBox="0 0 120 120" width={size} height={size} aria-hidden="true" style={{ display: 'block' }}>
+    <path d="M16 106 V36 H36 V16 H84 V36 H104 V106" fill="none" stroke="currentColor" strokeWidth="6.5" strokeLinejoin="miter" strokeLinecap="square" />
+    <line x1="36" y1="36" x2="36" y2="106" stroke="currentColor" strokeWidth="6.5" strokeLinecap="square" />
+    <line x1="84" y1="36" x2="84" y2="106" stroke="currentColor" strokeWidth="6.5" strokeLinecap="square" />
+    <rect x="49.5" y="36.5" width="21" height="69.5" fill="none" stroke="currentColor" strokeWidth="5.5" strokeLinejoin="miter" />
+    {Array.from({ length: rows }, (_, i) => {
+      const a = y0 + i * step;
+      const b = y0 + (i + 1) * step;
+      return <g key={i}>
+        <line x1="51" y1={a} x2="69" y2={b} stroke="currentColor" strokeWidth="2.6" strokeLinecap="square" />
+        <line x1="69" y1={a} x2="51" y2={b} stroke="currentColor" strokeWidth="2.6" strokeLinecap="square" />
+      </g>;
+    })}
+  </svg>;
+}
+
 function Brand() {
-  return <div className="brand"><span className="brand-icon brand-icon-green"><SiStarbucks size={22} /></span><div><strong>Your Own Filter</strong><span>Personal archive</span></div></div>;
+  return <div className="brand"><span className="brand-icon brand-icon-clean"><HouseLogo size={26} /></span><div><strong>Your Own Filter</strong><span>Personal archive</span></div></div>;
 }
 function ThemeButton({ dark, toggle }: { dark: boolean; toggle: () => void }) {
   const label = dark ? 'Use light theme' : 'Use dark theme';
@@ -1080,7 +1100,7 @@ function Chat({ initialMessages, loadError, dark, toggle, aiEnabled }: {
     {mobileNav && <button aria-label="Close filters" className="mobile-scrim" onClick={() => setMobileNav(false)} />}
     <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`} aria-label="Archive navigation">
       <div className="sidebar-brand">
-        <div className="sidebar-brand-title"><SiStarbucks size={22} color="#04b84c" /><h1>Your Own Filter</h1></div>
+        <div className="sidebar-brand-title"><HouseLogo size={24} /><h1>Your Own Filter</h1></div>
         <Button color="secondary" variant="ghost" uniform size="lg" className="mobile-close"
           aria-label="Close filters" onClick={() => setMobileNav(false)}><CloseIcon /></Button>
       </div>
@@ -1107,8 +1127,8 @@ function Chat({ initialMessages, loadError, dark, toggle, aiEnabled }: {
     <section className="chat" aria-label="Personal archive chat">
       <div className="chat-top-chrome">
         <header className="chat-header">
-          <span className="header-logo starbucks-logo" aria-hidden="true" title="Your Own Filter">
-            <SiStarbucks size={28} color="#04b84c" />
+          <span className="header-logo house-logo" aria-hidden="true" title="Your Own Filter">
+            <HouseLogo size={26} />
           </span>
           <div className="search-glass">
             <Input className="search" id="archive-search" ref={search} type="search" role="searchbox" variant="soft" pill size="xl"
