@@ -331,13 +331,38 @@ function GroupFooter({ group, editGroup, requestDelete }: {
   </div>;
 }
 
+function linkMeta(raw: string) {
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    const path = parsed.pathname.replace(/^\/+|\/+$/g, '');
+    if (host.includes('instagram.com')) {
+      const isReel = path.toLowerCase().startsWith('reel');
+      return { title: isReel ? 'Instagram Reel' : 'Instagram', subtitle: host, host, tint: 'ig' };
+    }
+    if (host.includes('youtube.com') || host === 'youtu.be') {
+      return { title: 'YouTube', subtitle: host, host, tint: 'yt' };
+    }
+    if (host.includes('pinterest.') || host === 'pin.it') {
+      return { title: 'Pinterest', subtitle: host, host, tint: 'pin' };
+    }
+    if (host.includes('flipkart.') || host.includes('amazon.')) {
+      return { title: host.includes('flipkart') ? 'Flipkart' : 'Amazon', subtitle: path || host, host, tint: 'shop' };
+    }
+    return { title: host, subtitle: path || host, host, tint: 'web' };
+  } catch {
+    return { title: 'Link', subtitle: raw, host: 'Link', tint: 'web' };
+  }
+}
+
 function ExternalCard({ message }: { message: Message }) {
   const url = message.url ? safeUrl(message.url) : null;
   if (!url) return null;
-  return <a className="attachment-card" href={url} target="_blank" rel="noreferrer">
-    <span className="attachment-icon"><Link2 size={21} /></span>
-    <span className="attachment-label"><strong>{linkLabel(url)}</strong><span>{url}</span></span>
-    <ArrowUpRight size={18} className="attachment-arrow" />
+  const meta = linkMeta(url);
+  return <a className="attachment-card sleek-link-card" href={url} target="_blank" rel="noreferrer">
+    <span className={`attachment-icon link-tint-${meta.tint}`}><Link2 size={17} /></span>
+    <span className="attachment-label"><strong>{meta.title}</strong><span>{meta.subtitle}</span></span>
+    <ArrowUpRight size={15} className="attachment-arrow" />
   </a>;
 }
 
@@ -386,15 +411,22 @@ function Result({ message, jump, localPreviews }: {
   message: Message; jump: (uid: string) => void; localPreviews: Map<string, string>;
 }) {
   const Icon = message.kind === 'link' ? Link2 : message.kind === 'pdf' ? FileText : MessageSquare;
-  return <button className="result" onClick={() => jump(message.uid)} title={`Jump to ${message.id} in chat`}>
-    <span className="result-icon">{message.kind === 'image' && message.object_path
-      ? <img src={localPreviews.get(message.uid) || media(message, '?thumb=1')} alt="" decoding="async" /> : <Icon size={19} />}</span>
+  const safe = message.kind === 'link' && message.url ? safeUrl(message.url) : null;
+  const meta = safe ? linkMeta(safe) : null;
+  const trimmed = message.text.trim();
+  const title = trimmed || meta?.title || message.file_name || typeNames[message.kind];
+  const parts: string[] = [];
+  if (meta) parts.push(trimmed ? meta.host : meta.subtitle);
+  if (message.category !== 'GN') parts.push(categories[message.category]);
+  parts.push(dateLabel(message.created_at));
+  return <button className="result sleek-result" onClick={() => jump(message.uid)} title={`Jump to ${message.id} in chat`}>
+    <span className={`result-icon ${meta ? `link-tint-${meta.tint}` : ''}`}>{message.kind === 'image' && message.object_path
+      ? <img src={localPreviews.get(message.uid) || media(message, '?thumb=1')} alt="" decoding="async" /> : <Icon size={17} />}</span>
     <span className="result-content">
-      <span><code>{message.id}</code><span>{categories[message.category]}</span></span>
-      <strong>{message.text || message.file_name || (message.url ? linkLabel(safeUrl(message.url) || 'https://example.invalid') : typeNames[message.kind])}</strong>
+      <strong>{title}</strong>
+      <span className="result-sub">{parts.join(' · ')}</span>
     </span>
-    <time dateTime={message.created_at}>{dateLabel(message.created_at)}</time>
-    <ArrowUpRight size={17} />
+    <ArrowUpRight size={15} className="result-arrow" />
   </button>;
 }
 

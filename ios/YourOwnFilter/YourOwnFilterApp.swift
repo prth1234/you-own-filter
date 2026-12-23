@@ -754,23 +754,7 @@ private struct Inbox: View {
                         jump = item.uid
                         inTimeline = true
                     } label: {
-                        HStack(spacing: 10) {
-                            if item.kind == .image {
-                                PhotoView(archive: archive, entry: item).frame(width: 43, height: 43).clipShape(.rect(cornerRadius: 8))
-                            } else {
-                                Image(systemName: item.kind == .link ? "link" : "doc.text")
-                                    .frame(width: 43, height: 43).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.reference + " · " + ArchiveCategories.name(item.category))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Text(item.text.isEmpty ? (item.fileName ?? item.url ?? item.kind.label) : item.text)
-                                    .lineLimit(1).font(.subheadline)
-                            }
-                            Spacer()
-                            Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
-                        }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                        BookmarkResultRow(archive: archive, entry: item)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("result-" + item.reference)
@@ -924,7 +908,32 @@ private struct Inbox: View {
             case .link:
                 if let raw = first.url, let url = URL(string: raw),
                    ["http", "https"].contains(url.scheme ?? ""), url.user == nil, url.password == nil {
-                    Link(destination: url) { attachment(icon: "link", title: url.host ?? "Link", detail: raw) }
+                    let meta = LinkMeta.from(urlString: raw)
+                    Link(destination: url) {
+                        HStack(spacing: 11) {
+                            LinkIconBadge(meta: meta, size: 38)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(meta.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text(meta.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(8)
+                        .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                        }
+                    }
                 }
             case .pdf:
                 Button { selected = first } label: { attachment(icon: "doc.text", title: first.fileName ?? "PDF document", detail: "PDF") }
@@ -994,6 +1003,142 @@ private struct Inbox: View {
 
     private func resetSearch() {
         query = ""; kind = nil; category = nil; jump = nil; inTimeline = false; searching = false
+    }
+}
+
+private struct LinkMeta {
+    let title: String
+    let subtitle: String
+    let host: String
+    let symbol: String
+    let tint: Color
+
+    static func from(urlString: String) -> LinkMeta {
+        guard let url = URL(string: urlString), let rawHost = url.host else {
+            return LinkMeta(title: "Link", subtitle: urlString, host: "Link", symbol: "link", tint: .secondary)
+        }
+        let host = rawHost.replacingOccurrences(of: #"^www\."#, with: "", options: .regularExpression).lowercased()
+        let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if host.contains("instagram.com") {
+            let isReel = path.lowercased().hasPrefix("reel")
+            return LinkMeta(
+                title: isReel ? "Instagram Reel" : "Instagram",
+                subtitle: host,
+                host: host,
+                symbol: isReel ? "play.rectangle.fill" : "camera.fill",
+                tint: Color(red: 0.89, green: 0.25, blue: 0.45)
+            )
+        }
+        if host.contains("youtube.com") || host == "youtu.be" {
+            return LinkMeta(title: "YouTube", subtitle: host, host: host, symbol: "play.fill", tint: Color(red: 0.96, green: 0.20, blue: 0.20))
+        }
+        if host.contains("pinterest.") || host == "pin.it" {
+            return LinkMeta(title: "Pinterest", subtitle: host, host: host, symbol: "pin.fill", tint: Color(red: 0.90, green: 0.14, blue: 0.24))
+        }
+        if host.contains("flipkart.") || host.contains("amazon.") {
+            let brand = host.contains("flipkart") ? "Flipkart" : "Amazon"
+            return LinkMeta(title: brand, subtitle: path.isEmpty ? host : path, host: host, symbol: "bag.fill", tint: Color(red: 0.16, green: 0.56, blue: 0.95))
+        }
+        return LinkMeta(
+            title: host,
+            subtitle: path.isEmpty ? host : path,
+            host: host,
+            symbol: "globe",
+            tint: Color(red: 0.02, green: 0.72, blue: 0.30)
+        )
+    }
+}
+
+private struct LinkIconBadge: View {
+    let meta: LinkMeta
+    var size: CGFloat = 38
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(meta.tint.opacity(0.14))
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(meta.tint.opacity(0.22), lineWidth: 0.5)
+            Image(systemName: meta.symbol)
+                .font(.system(size: size * 0.40, weight: .semibold))
+                .foregroundStyle(meta.tint)
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+private struct BookmarkResultRow: View {
+    @ObservedObject var archive: ArchiveStore
+    let entry: Entry
+
+    private var linkMeta: LinkMeta? {
+        guard entry.kind == .link, let url = entry.url else { return nil }
+        return LinkMeta.from(urlString: url)
+    }
+
+    private var titleText: String {
+        let trimmed = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if let meta = linkMeta { return meta.title }
+        return entry.fileName ?? entry.kind.label
+    }
+
+    private var subtitleText: String {
+        var parts: [String] = []
+        if let meta = linkMeta {
+            parts.append(entry.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? meta.subtitle : meta.host)
+        }
+        if entry.category != "GN" {
+            parts.append(ArchiveCategories.name(entry.category))
+        }
+        parts.append(entry.day)
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if entry.kind == .image {
+                PhotoView(archive: archive, entry: entry)
+                    .frame(width: 42, height: 42)
+                    .clipShape(.rect(cornerRadius: 10, style: .continuous))
+            } else if let meta = linkMeta {
+                LinkIconBadge(meta: meta, size: 40)
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.07))
+                    Image(systemName: entry.kind == .pdf ? "doc.text.fill" : "note.text")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(width: 40, height: 40)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(titleText)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(subtitleText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 6)
+
+            Image(systemName: entry.kind == .link ? "arrow.up.right" : "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.primary.opacity(0.038), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(.primary.opacity(0.075), lineWidth: 0.5)
+        }
     }
 }
 
