@@ -896,7 +896,13 @@ private struct Inbox: View {
                                 }
                                 Divider()
                                 Button("Edit message", systemImage: "pencil") { editingGroup = items }
-                                Button("Delete message", systemImage: "trash", role: .destructive) { pendingDeleteGroup = items }
+                                Button(role: .destructive) { pendingDeleteGroup = items } label: {
+                                    Label {
+                                        Text("Delete message")
+                                    } icon: {
+                                        Image(uiImage: redTrashImage())
+                                    }
+                                }
                             } preview: {
                                 ImagePreview(archive: archive, entry: entry)
                             }
@@ -955,7 +961,13 @@ private struct Inbox: View {
                     Button("Copy text", systemImage: "doc.on.doc") { UIPasteboard.general.string = first.text }
                 }
                 Button("Edit message", systemImage: "pencil") { editingGroup = items }
-                Button("Delete message", systemImage: "trash", role: .destructive) { pendingDeleteGroup = items }
+                Button(role: .destructive) { pendingDeleteGroup = items } label: {
+                                    Label {
+                                        Text("Delete message")
+                                    } icon: {
+                                        Image(uiImage: redTrashImage())
+                                    }
+                                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -1262,6 +1274,12 @@ private struct MessageMenuButton: View {
             .presentationCompactAdaptation(.popover)
         }
     }
+}
+
+private func redTrashImage() -> UIImage {
+    let config = UIImage.SymbolConfiguration(weight: .regular)
+    let image = UIImage(systemName: "trash", withConfiguration: config) ?? UIImage()
+    return image.withTintColor(.systemRed, renderingMode: .alwaysOriginal)
 }
 
 private struct ShareItem: Identifiable {
