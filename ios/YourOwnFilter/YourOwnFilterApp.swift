@@ -1564,10 +1564,16 @@ private struct AttachmentViewer: View {
                     if let cachedFull = archive.cachedImage(entry, full: true) {
                         image = cachedFull
                     } else {
-                        image = try await archive.image(entry, full: true)
+                        if let cachedThumb = archive.cachedImage(entry, full: false) {
+                            image = cachedThumb
+                        }
+                        let full = try await archive.image(entry, full: true)
+                        image = full
                     }
                 }
-            } catch { self.error = error.localizedDescription }
+            } catch {
+                if image == nil { self.error = error.localizedDescription }
+            }
         }
     }
 }
@@ -1619,7 +1625,11 @@ private struct ZoomPhoto: UIViewRepresentable {
         scroll.delegate = context.coordinator
         return scroll
     }
-    func updateUIView(_ uiView: UIScrollView, context: Context) {}
+    func updateUIView(_ uiView: UIScrollView, context: Context) {
+        if context.coordinator.imageView.image !== image {
+            context.coordinator.imageView.image = image
+        }
+    }
     final class Coordinator: NSObject, UIScrollViewDelegate {
         let imageView = UIImageView()
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
