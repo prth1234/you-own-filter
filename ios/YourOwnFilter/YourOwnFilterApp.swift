@@ -1,6 +1,7 @@
-import SwiftUI
-import PhotosUI
+import ImageIO
 import PDFKit
+import PhotosUI
+import SwiftUI
 import UniformTypeIdentifiers
 
 @main
@@ -27,6 +28,9 @@ final class ArchiveStore: ObservableObject {
     @Published private(set) var loading = false
     @Published var error: String?
     private let images = NSCache<NSString, UIImage>()
+    private var inflightImages: [String: Task<UIImage, Error>] = [:]
+    private var prefetchGeneration = 0
+    private var prefetchTask: Task<Void, Never>?
     private var revision = 0
     private static let serverKey = "archive-server"
 
@@ -40,7 +44,8 @@ final class ArchiveStore: ObservableObject {
     }
 
     init() {
-        images.totalCostLimit = 36_000_000
+        images.totalCostLimit = 180_000_000
+        images.countLimit = 450
         if let saved = try? ArchiveClient.address(defaultAddress), let token = SavedSession.read(server: saved) {
             client = ArchiveClient(base: saved, token: token)
         }
@@ -58,6 +63,10 @@ final class ArchiveStore: ObservableObject {
 
     func signOut() {
         if let client { SavedSession.clear(server: client.base) }
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        for task in inflightImages.values { task.cancel() }
+        inflightImages.removeAll()
         client = nil
         revision += 1
         entries = []
@@ -65,6 +74,7 @@ final class ArchiveStore: ObservableObject {
         fullHistory = false
         loading = false
         images.removeAllObjects()
+        MediaDiskCache.clear()
     }
 
     func refresh() async {
@@ -76,7 +86,10 @@ final class ArchiveStore: ObservableObject {
         do {
             if entries.isEmpty, !fullHistory {
                 let recent = try await client.entries(recent: true)
-                if startingRevision == revision { entries = recent }
+                if startingRevision == revision {
+                    entries = recent
+                    warmRecentThumbnails(from: recent, count: 44)
+                }
             }
             let all = try await client.entries(recent: false)
             guard self.client?.token == client.token else { return }
@@ -92,6 +105,7 @@ final class ArchiveStore: ObservableObject {
                 }
             }
             fullHistory = true
+            warmRecentThumbnails(from: entries, count: 52)
         } catch ArchiveError.session {
             guard self.client?.token == client.token else { return }
             signOut()
@@ -102,15 +116,116 @@ final class ArchiveStore: ObservableObject {
         }
     }
 
+    private func cacheKey(for entry: Entry, full: Bool) -> String {
+        entry.uid + (full ? ":full" : ":thumb")
+    }
+
+    private func diskKey(for entry: Entry, full: Bool, base: URL) -> String {
+        base.absoluteString + "|" + (entry.objectPath ?? entry.uid) + (full ? ":full" : ":thumb")
+    }
+
+    func cachedImage(_ entry: Entry, full: Bool = false) -> UIImage? {
+        images.object(forKey: cacheKey(for: entry, full: full) as NSString)
+    }
+
     func image(_ entry: Entry, full: Bool) async throws -> UIImage {
         guard let client else { throw ArchiveError.session }
-        let key = (entry.uid + (full ? ":full" : ":thumb")) as NSString
-        if let cached = images.object(forKey: key) { return cached }
-        let bytes = try await client.media(entry, thumbnail: !full)
-        guard let image = UIImage(data: bytes) else { throw ArchiveError.invalidResponse }
-        guard self.client?.token == client.token else { throw ArchiveError.session }
-        images.setObject(image, forKey: key, cost: Int(image.size.width * image.size.height * 4))
-        return image
+        let memKey = cacheKey(for: entry, full: full)
+        if let cached = images.object(forKey: memKey as NSString) { return cached }
+        if let existing = inflightImages[memKey] { return try await existing.value }
+
+        let expectedToken = client.token
+        let diskIdentifier = diskKey(for: entry, full: full, base: client.base)
+        let task = Task<UIImage, Error> {
+            let bytes: Data
+            if let cachedBytes = await Task.detached(priority: .userInitiated, operation: {
+                MediaDiskCache.read(diskIdentifier)
+            }).value {
+                bytes = cachedBytes
+            } else {
+                let fetched = try await client.media(entry, thumbnail: !full)
+                Task.detached(priority: .utility) {
+                    MediaDiskCache.write(fetched, for: diskIdentifier)
+                }
+                bytes = fetched
+            }
+            let decoded = try await Task.detached(priority: .userInitiated) {
+                guard let image = decodeMediaImage(bytes, thumbnail: !full) else {
+                    throw ArchiveError.invalidResponse
+                }
+                return image
+            }.value
+            return decoded
+        }
+        inflightImages[memKey] = task
+        defer { inflightImages[memKey] = nil }
+        let loaded = try await task.value
+        guard self.client?.token == expectedToken else { throw ArchiveError.session }
+        storeInMemory(loaded, key: memKey)
+        return loaded
+    }
+
+    private func storeInMemory(_ image: UIImage, key: String) {
+        let scale = max(1, image.scale)
+        let pixelCost = Int(image.size.width * scale * image.size.height * scale * 4)
+        images.setObject(image, forKey: key as NSString, cost: max(1, pixelCost))
+    }
+
+    func warmRecentThumbnails(from source: [Entry], count: Int) {
+        let candidates = source.lazy.reversed().filter { $0.kind == .image && $0.objectPath != nil }.prefix(count)
+        enqueuePrefetch(Array(candidates))
+    }
+
+    func prefetchAround(groupIndex: Int, groups: [[Entry]]) {
+        guard !groups.isEmpty else { return }
+        var ordered: [Entry] = []
+        let upperLookback = max(0, groupIndex - 26)
+        if groupIndex > upperLookback {
+            for idx in stride(from: groupIndex - 1, through: upperLookback, by: -1) {
+                for item in groups[idx] where item.kind == .image && item.objectPath != nil {
+                    ordered.append(item)
+                }
+            }
+        }
+        let lowerLookahead = min(groups.count - 1, groupIndex + 10)
+        if groupIndex <= lowerLookahead {
+            for idx in groupIndex...lowerLookahead {
+                for item in groups[idx] where item.kind == .image && item.objectPath != nil {
+                    ordered.append(item)
+                }
+            }
+        }
+        enqueuePrefetch(ordered)
+    }
+
+    func prefetchEntries(_ list: [Entry]) {
+        enqueuePrefetch(list.filter { $0.kind == .image && $0.objectPath != nil })
+    }
+
+    private func enqueuePrefetch(_ candidates: [Entry]) {
+        let uncached = candidates.filter { cachedImage($0, full: false) == nil }
+        guard !uncached.isEmpty else { return }
+        prefetchGeneration += 1
+        let generation = prefetchGeneration
+        prefetchTask?.cancel()
+        prefetchTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await withTaskGroup(of: Void.self) { group in
+                var active = 0
+                for item in uncached {
+                    if Task.isCancelled || self.prefetchGeneration != generation { break }
+                    if self.cachedImage(item, full: false) != nil { continue }
+                    if active >= 6 {
+                        await group.next()
+                        active -= 1
+                    }
+                    active += 1
+                    group.addTask { [weak self] in
+                        _ = try? await self?.image(item, full: false)
+                    }
+                }
+            }
+        }
     }
 
     func pdf(_ entry: Entry) async throws -> Data {
@@ -118,11 +233,57 @@ final class ArchiveStore: ObservableObject {
         return try await client.media(entry)
     }
 
-    func send(_ draft: ArchiveClient.Draft, photos: [Data]) async throws {
+    func send(_ draft: ArchiveClient.Draft, photos: [Data],
+              onProgress: (@MainActor (Double) -> Void)? = nil) async throws {
         guard let client else { throw ArchiveError.session }
-        for (index, data) in photos.enumerated() { try await client.upload(data, batch: draft.batch, position: index) }
+        if !photos.isEmpty {
+            let tracker = UploadBatchTracker(total: photos.count)
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                var submitted = 0
+                for (index, data) in photos.enumerated() {
+                    if submitted >= 3 {
+                        try await group.next()
+                    }
+                    submitted += 1
+                    group.addTask {
+                        try await client.upload(data, batch: draft.batch, position: index) { sent, expected in
+                            let fraction = expected > 0 ? min(1.0, Double(sent) / Double(expected)) : 0.5
+                            Task { @MainActor in
+                                let overall = tracker.update(index: index, value: fraction)
+                                onProgress?(0.08 + overall * 0.78)
+                            }
+                        }
+                        await MainActor.run {
+                            let overall = tracker.update(index: index, value: 1.0)
+                            onProgress?(0.08 + overall * 0.78)
+                        }
+                    }
+                }
+                try await group.waitForAll()
+            }
+        }
+        onProgress?(0.89)
         let added = try await client.send(draft)
         guard self.client?.token == client.token else { return }
+        if !photos.isEmpty {
+            for (index, entry) in added.enumerated() where index < photos.count {
+                let bytes = photos[index]
+                let base = client.base
+                if let thumb = decodeMediaImage(bytes, thumbnail: true) {
+                    storeInMemory(thumb, key: cacheKey(for: entry, full: false))
+                }
+                if let full = decodeMediaImage(bytes, thumbnail: false) {
+                    storeInMemory(full, key: cacheKey(for: entry, full: true))
+                }
+                let thumbDisk = diskKey(for: entry, full: false, base: base)
+                let fullDisk = diskKey(for: entry, full: true, base: base)
+                Task.detached(priority: .utility) {
+                    MediaDiskCache.write(bytes, for: thumbDisk)
+                    MediaDiskCache.write(bytes, for: fullDisk)
+                }
+            }
+        }
+        onProgress?(1.0)
         revision += 1
         let addedIDs = Set(added.map(\.uid))
         entries = entries.filter { !addedIDs.contains($0.uid) } + added
@@ -134,6 +295,165 @@ final class ArchiveStore: ObservableObject {
         guard self.client?.token == client.token else { return }
         revision += 1
         entries = entries.map { $0.uid == updated.uid ? updated : $0 }
+    }
+
+    func delete(_ entry: Entry) async throws {
+        guard let client else { throw ArchiveError.session }
+        try await client.delete(entry)
+        guard self.client?.token == client.token else { return }
+        revision += 1
+        entries.removeAll { $0.uid == entry.uid }
+        images.removeObject(forKey: cacheKey(for: entry, full: false) as NSString)
+        images.removeObject(forKey: cacheKey(for: entry, full: true) as NSString)
+    }
+
+    func deleteGroup(_ group: [Entry]) async throws {
+        guard let client else { throw ArchiveError.session }
+        for entry in group {
+            try await client.delete(entry)
+        }
+        guard self.client?.token == client.token else { return }
+        let removed = Set(group.map(\.uid))
+        revision += 1
+        entries.removeAll { removed.contains($0.uid) }
+        for entry in group {
+            images.removeObject(forKey: cacheKey(for: entry, full: false) as NSString)
+            images.removeObject(forKey: cacheKey(for: entry, full: true) as NSString)
+        }
+    }
+
+    func editGroup(original: [Entry], kept: [Entry], newPhotos: [Data], text: String, category: String,
+                   link: String?, batch: String, onProgress: (@MainActor (Double) -> Void)? = nil) async throws {
+        guard let client else { throw ArchiveError.session }
+        let keptIds = Set(kept.map(\.uid))
+        let removed = original.filter { !keptIds.contains($0.uid) }
+
+        // 1. Actually delete removed entries in the database.
+        for entry in removed {
+            try await client.delete(entry)
+        }
+        onProgress?(0.25)
+
+        // 2. Update caption & category on all kept entries in the database.
+        var updatedMap: [String: Entry] = [:]
+        for entry in kept {
+            if entry.text != text || entry.category != category {
+                let updated = try await client.edit(entry, text: text, category: category)
+                updatedMap[updated.uid] = updated
+            } else {
+                updatedMap[entry.uid] = entry
+            }
+        }
+        onProgress?(0.45)
+
+        // 3. Upload & save any newly added photos (keeping album id when available).
+        var addedEntries: [Entry] = []
+        if !newPhotos.isEmpty {
+            let tracker = UploadBatchTracker(total: newPhotos.count)
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                var submitted = 0
+                for (index, data) in newPhotos.enumerated() {
+                    if submitted >= 3 { try await group.next() }
+                    submitted += 1
+                    group.addTask {
+                        try await client.upload(data, batch: batch, position: index) { sent, expected in
+                            let fraction = expected > 0 ? min(1.0, Double(sent) / Double(expected)) : 0.5
+                            Task { @MainActor in
+                                let overall = tracker.update(index: index, value: fraction)
+                                onProgress?(0.45 + overall * 0.42)
+                            }
+                        }
+                        await MainActor.run {
+                            let overall = tracker.update(index: index, value: 1.0)
+                            onProgress?(0.45 + overall * 0.42)
+                        }
+                    }
+                }
+                try await group.waitForAll()
+            }
+            let sharedAlbum = original.first?.album
+            let draft = ArchiveClient.Draft(batch: batch, text: text, category: category, link: nil,
+                                            files: newPhotos.indices.map { "Photo \($0 + 1).jpg" },
+                                            album: sharedAlbum)
+            addedEntries = try await client.send(draft)
+            for (index, entry) in addedEntries.enumerated() where index < newPhotos.count {
+                let bytes = newPhotos[index]
+                let base = client.base
+                if let thumb = decodeMediaImage(bytes, thumbnail: true) {
+                    storeInMemory(thumb, key: cacheKey(for: entry, full: false))
+                }
+                if let full = decodeMediaImage(bytes, thumbnail: false) {
+                    storeInMemory(full, key: cacheKey(for: entry, full: true))
+                }
+                let thumbDisk = diskKey(for: entry, full: false, base: base)
+                let fullDisk = diskKey(for: entry, full: true, base: base)
+                Task.detached(priority: .utility) {
+                    MediaDiskCache.write(bytes, for: thumbDisk)
+                    MediaDiskCache.write(bytes, for: fullDisk)
+                }
+            }
+        }
+        onProgress?(1.0)
+        guard self.client?.token == client.token else { return }
+
+        let removedIds = Set(removed.map(\.uid))
+        revision += 1
+        var next = entries.compactMap { entry -> Entry? in
+            if removedIds.contains(entry.uid) { return nil }
+            return updatedMap[entry.uid] ?? entry
+        }
+        if !addedEntries.isEmpty {
+            let addedIds = Set(addedEntries.map(\.uid))
+            next.removeAll { addedIds.contains($0.uid) }
+            next.append(contentsOf: addedEntries)
+        }
+        entries = next
+        for entry in removed {
+            images.removeObject(forKey: cacheKey(for: entry, full: false) as NSString)
+            images.removeObject(forKey: cacheKey(for: entry, full: true) as NSString)
+        }
+    }
+}
+
+@MainActor
+private final class UploadBatchTracker {
+    private var fractions: [Double]
+    init(total: Int) {
+        self.fractions = Array(repeating: 0, count: max(1, total))
+    }
+    func update(index: Int, value: Double) -> Double {
+        guard fractions.indices.contains(index) else { return 0 }
+        fractions[index] = max(fractions[index], min(1.0, value))
+        return fractions.reduce(0, +) / Double(fractions.count)
+    }
+}
+
+private func decodeMediaImage(_ data: Data, thumbnail: Bool) -> UIImage? {
+    if thumbnail, let source = CGImageSourceCreateWithData(data as CFData, nil) {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: 720,
+        ]
+        if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+            let image = UIImage(cgImage: cgImage)
+            return image.preparingForDisplay() ?? image
+        }
+    }
+    guard let image = UIImage(data: data) else { return nil }
+    return image.preparingForDisplay() ?? image
+}
+
+private struct BrandLogo: View {
+    let size: CGFloat
+    var body: some View {
+        Image("AppLogo")
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .shadow(color: Color(red: 0.02, green: 0.72, blue: 0.30).opacity(0.32), radius: 5, y: 1)
     }
 }
 
@@ -147,8 +467,9 @@ private struct Login: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Image(systemName: "lock").font(.title2.weight(.medium)).padding(14)
-                        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                    BrandLogo(size: 36)
+                        .padding(10)
+                        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Your Own Filter").font(.largeTitle.bold())
                         Text("Sign in to your private archive.").foregroundStyle(.secondary)
@@ -213,22 +534,33 @@ private struct Inbox: View {
     @State private var inTimeline = false
     @State private var jump: String?
     @State private var selected: Entry?
-    @State private var editing: Entry?
+    @State private var editingGroup: [Entry]?
+    @State private var pendingDeleteGroup: [Entry]?
+    @State private var deleteError: String?
+    @State private var shareItem: ShareItem?
     @State private var lastSent: String?
     @State private var timelineScroll = ScrollPosition(idType: String.self)
     @State private var timelinePosition: TimelinePosition = .latest
     @FocusState private var searching: Bool
 
     private var filtering: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || kind != nil || category != nil }
+    private var hasActiveFacet: Bool { kind != nil || category != nil }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            if filtering && !inTimeline { results }
-            else { timeline }
+        ZStack {
+            // The timeline stays mounted so the header (and search focus/keyboard) is never rebuilt while typing.
+            let showingResults = filtering && !inTimeline
+            timeline
+                .opacity(showingResults ? 0 : 1)
+                .allowsHitTesting(!showingResults)
+                .accessibilityHidden(showingResults)
+            if showingResults { results.background(Color(uiColor: .systemBackground)) }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            headerOverlay
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Composer(archive: archive) {
+            Composer(archive: archive, editingGroup: $editingGroup) {
                 resetSearch()
                 lastSent = archive.entries.last?.uid
             }
@@ -243,51 +575,146 @@ private struct Inbox: View {
         .onChange(of: scene) { _, phase in
             if phase == .active { Task { await archive.refresh() } }
         }
-        .sheet(item: $editing) { EditEntry(archive: archive, entry: $0) }
+        .sheet(item: $shareItem) { ShareSheet(image: $0.image).presentationDetents([.medium, .large]) }
         .fullScreenCover(item: $selected) { AttachmentViewer(archive: archive, entry: $0) }
-    }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            Menu {
-                Picker("Type", selection: $kind) {
-                    Text("All messages").tag(nil as Entry.Kind?)
-                    ForEach(Entry.Kind.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
-                }
-                Picker("Category", selection: $category) {
-                    Text("All categories").tag(nil as String?)
-                    ForEach(ArchiveCategories.order, id: \.self) { Text(ArchiveCategories.name($0)).tag(Optional($0)) }
-                }
-                if filtering { Button("Clear filters", action: resetSearch) }
-            } label: {
-                Image(systemName: "line.3.horizontal.decrease").frame(width: 34, height: 40)
-            }.accessibilityLabel("Browse filters")
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search messages", text: $query)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .focused($searching).submitLabel(.search).accessibilityIdentifier("search")
-                if !query.isEmpty {
-                    Button { query = ""; inTimeline = false; jump = nil } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }.accessibilityLabel("Clear search")
+        .confirmationDialog(
+            (pendingDeleteGroup?.count ?? 0) > 1 ? "Delete \(pendingDeleteGroup?.count ?? 0) photos?" : "Delete message?",
+            isPresented: Binding(get: { pendingDeleteGroup != nil }, set: { if !$0 { pendingDeleteGroup = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let group = pendingDeleteGroup {
+                    pendingDeleteGroup = nil
+                    Task {
+                        do {
+                            try await archive.deleteGroup(group)
+                            if let activeEdit = editingGroup, activeEdit.contains(where: { entry in group.contains(where: { $0.uid == entry.uid }) }) {
+                                editingGroup = nil
+                            }
+                        } catch ArchiveError.session {
+                            archive.signOut()
+                            archive.error = "Your session expired. Sign in again."
+                        } catch { deleteError = error.localizedDescription }
+                    }
                 }
             }
-            .padding(.horizontal, 13).frame(height: 42)
-            .background(.primary.opacity(0.08), in: Capsule())
-            Menu {
-                Picker("Appearance", selection: $appearance) {
-                    Text("System").tag("")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
-                }
-                Button("Refresh archive", systemImage: "arrow.clockwise") { Task { await archive.refresh() } }
-                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { archive.signOut() }
-            } label: {
-                Image(systemName: "ellipsis").frame(width: 34, height: 40)
-            }.accessibilityLabel("Archive settings")
+            Button("Cancel", role: .cancel) { pendingDeleteGroup = nil }
+        } message: {
+            Text("This permanently removes the message from your database.")
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .alert("Could not delete message", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
+            Button("OK") { deleteError = nil }
+        } message: { Text(deleteError ?? "") }
+    }
+
+    private var headerOverlay: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                BrandLogo(size: 32)
+                    .frame(width: 36, height: 40)
+                    .accessibilityHidden(true)
+
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    TextField("Search messages", text: $query)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($searching).submitLabel(.search).accessibilityIdentifier("search")
+                    if !query.isEmpty {
+                        Button { query = ""; inTimeline = false; jump = nil } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }.accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(.horizontal, 13)
+                .frame(height: 40)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay { Capsule().strokeBorder(.primary.opacity(0.13), lineWidth: 0.5) }
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+
+                HStack(spacing: 0) {
+                    Menu {
+                        Picker("Type", selection: $kind) {
+                            Text("All messages").tag(nil as Entry.Kind?)
+                            ForEach(Entry.Kind.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+                        }
+                        Picker("Category", selection: $category) {
+                            Text("All categories").tag(nil as String?)
+                            ForEach(ArchiveCategories.order, id: \.self) { Text(ArchiveCategories.name($0)).tag(Optional($0)) }
+                        }
+                        if filtering { Button("Clear filters", action: resetSearch) }
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease")
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(width: 36, height: 40)
+                            .overlay(alignment: .topTrailing) {
+                                if hasActiveFacet {
+                                    Circle()
+                                        .fill(Color(red: 0.0, green: 0.478, blue: 1.0))
+                                        .frame(width: 7, height: 7)
+                                        .offset(x: -7, y: 9)
+                                }
+                            }
+                    }.accessibilityLabel("Browse filters")
+
+                    Rectangle()
+                        .fill(.primary.opacity(0.11))
+                        .frame(width: 0.5, height: 18)
+
+                    Menu {
+                        Picker("Appearance", selection: $appearance) {
+                            Text("System").tag("")
+                            Text("Light").tag("light")
+                            Text("Dark").tag("dark")
+                        }
+                        Button("Refresh archive", systemImage: "arrow.clockwise") { Task { await archive.refresh() } }
+                        Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { archive.signOut() }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(width: 36, height: 40)
+                    }.accessibilityLabel("Archive settings")
+                }
+                .foregroundStyle(.primary)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay { Capsule().strokeBorder(.primary.opacity(0.13), lineWidth: 0.5) }
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+            }
+
+            if filtering && inTimeline {
+                HStack {
+                    Button {
+                        inTimeline = false
+                        jump = nil
+                    } label: {
+                        Label("Back to matches", systemImage: "arrow.left")
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .overlay { Capsule().strokeBorder(.primary.opacity(0.13), lineWidth: 0.5) }
+                            .shadow(color: .black.opacity(0.10), radius: 8, y: 2)
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 5)
+        .padding(.bottom, 6)
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity)
+        .background(alignment: .top) {
+            LinearGradient(
+                colors: [Color(uiColor: .systemBackground).opacity(0.32), .clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        }
         .onChange(of: query) { _, _ in inTimeline = false; jump = nil }
         .onChange(of: kind) { _, _ in inTimeline = false; jump = nil }
         .onChange(of: category) { _, _ in inTimeline = false; jump = nil }
@@ -309,7 +736,7 @@ private struct Inbox: View {
                     ContentUnavailableView.search(text: query)
                 }
                 if let error = archive.error { retry(error) }
-                ForEach(matches) { item in
+                ForEach(Array(matches.enumerated()), id: \.element.uid) { index, item in
                     Button {
                         searching = false
                         jump = item.uid
@@ -332,92 +759,112 @@ private struct Inbox: View {
                             Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
                         }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
                             .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
-                    }.buttonStyle(.plain).accessibilityIdentifier("result-" + item.reference)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("result-" + item.reference)
+                    .onAppear {
+                        if index % 6 == 0 {
+                            let slice = Array(matches.dropFirst(index).prefix(20))
+                            archive.prefetchEntries(slice)
+                        }
+                    }
                 }
-            }.frame(maxWidth: 720).padding(.horizontal, 14).frame(maxWidth: .infinity)
-        }.scrollDismissesKeyboard(.interactively)
+            }
+            .frame(maxWidth: 720)
+            .padding(.horizontal, 14)
+            .padding(.top, 4)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .task(id: query + "|" + (kind?.rawValue ?? "") + "|" + (category ?? "")) {
+            archive.prefetchEntries(Array(matches.prefix(28)))
+        }
     }
 
     private var timeline: some View {
         let groups = Entry.grouped(archive.entries)
         let target = jump.flatMap { uid in groups.first(where: { $0.contains(where: { $0.uid == uid }) })?.first?.uid }
-        return VStack(spacing: 0) {
-            if filtering {
-                HStack {
-                    Button("Back to matches", systemImage: "arrow.left") { inTimeline = false; jump = nil }
-                    Spacer()
-                }.padding(.horizontal, 14).padding(.vertical, 8).font(.subheadline)
-            }
-            ScrollView {
-                LazyVStack(spacing: 11) {
-                    if archive.entries.isEmpty {
-                        if let error = archive.error { retry(error) }
-                        else if archive.loading || !archive.fullHistory { ProgressView().padding(25) }
-                        else { ContentUnavailableView("Start your archive", systemImage: "bubble", description: Text("Send a photo, link, or note to yourself.")) }
-                    }
-                    ForEach(Array(groups.enumerated()), id: \.element[0].uid) { index, group in
-                        let first = group[0]
-                        VStack(spacing: 11) {
-                            if index == 0 || groups[index - 1][0].day != first.day {
-                                Text(first.day).font(.caption).foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity).padding(.vertical, 7)
-                            }
-                            bubble(group, highlighted: group.contains(where: { $0.uid == jump }))
+        return ScrollView {
+            LazyVStack(spacing: 11) {
+                if archive.entries.isEmpty {
+                    if let error = archive.error { retry(error) }
+                    else if archive.loading || !archive.fullHistory { ProgressView().padding(25) }
+                    else { ContentUnavailableView("Start your archive", systemImage: "bubble", description: Text("Send a photo, link, or note to yourself.")) }
+                }
+                ForEach(Array(groups.enumerated()), id: \.element[0].uid) { index, group in
+                    let first = group[0]
+                    VStack(spacing: 11) {
+                        if index == 0 || groups[index - 1][0].day != first.day {
+                            Text(first.day).font(.caption).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity).padding(.vertical, 7)
                         }
-                        .id(first.uid)
+                        bubble(group, highlighted: group.contains(where: { $0.uid == jump }))
+                    }
+                    .id(first.uid)
+                    .onAppear {
+                        archive.prefetchAround(groupIndex: index, groups: groups)
                     }
                 }
-                .scrollTargetLayout()
-                .frame(maxWidth: 720).padding(.horizontal, 14).padding(.bottom, 12)
-                .frame(maxWidth: .infinity)
             }
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .scrollPosition($timelineScroll)
-            .onScrollGeometryChange(for: TimelineViewport.self) { geometry in
-                let height = geometry.containerSize.height
-                let distance = geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - height
-                let position: TimelinePosition
-                if distance > 450 { position = .farFromLatest }
-                else if distance > 24 { position = .history }
-                else { position = .latest }
-                return TimelineViewport(height: height, position: position)
-            } action: { previous, current in
-                timelinePosition = current.position
-                if searching, jump == nil, previous.position == .latest,
-                   current.height < previous.height, current.position != .latest, !groups.isEmpty {
-                    timelineScroll.scrollTo(edge: .bottom)
+            .scrollTargetLayout()
+            .frame(maxWidth: 720)
+            .padding(.horizontal, 14)
+            .padding(.top, 4)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .scrollPosition($timelineScroll)
+        .onScrollGeometryChange(for: TimelineViewport.self) { geometry in
+            let height = geometry.containerSize.height
+            let distance = geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - height
+            let position: TimelinePosition
+            if distance > 450 { position = .farFromLatest }
+            else if distance > 24 { position = .history }
+            else { position = .latest }
+            return TimelineViewport(height: height, position: position)
+        } action: { previous, current in
+            timelinePosition = current.position
+            if searching, jump == nil, previous.position == .latest,
+               current.height < previous.height, current.position != .latest, !groups.isEmpty {
+                timelineScroll.scrollTo(edge: .bottom)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if timelinePosition == .farFromLatest, !groups.isEmpty {
+                Button {
+                    jump = nil
+                    withAnimation(.smooth(duration: 0.75)) { timelineScroll.scrollTo(edge: .bottom) }
+                } label: {
+                    Image(systemName: "arrow.down").font(.subheadline.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay { Circle().strokeBorder(.primary.opacity(0.14), lineWidth: 0.5) }
+                        .shadow(color: .black.opacity(0.16), radius: 10, y: 3)
+                }.buttonStyle(.plain).accessibilityLabel("Jump to latest")
+                    .padding(.bottom, 10)
+            }
+        }
+        .refreshable { await archive.refresh() }
+        .scrollDismissesKeyboard(.interactively)
+        .task(id: target) {
+            if let target {
+                if let targetIndex = groups.firstIndex(where: { $0[0].uid == target }) {
+                    archive.prefetchAround(groupIndex: targetIndex, groups: groups)
                 }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                timelineScroll.scrollTo(id: target, anchor: .center)
             }
-            .overlay(alignment: .bottom) {
-                if timelinePosition == .farFromLatest, !groups.isEmpty {
-                    Button {
-                        jump = nil
-                        timelineScroll.scrollTo(edge: .bottom)
-                    } label: {
-                        Image(systemName: "arrow.down").font(.subheadline.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                            .background(.regularMaterial, in: Circle())
-                    }.buttonStyle(.plain).accessibilityLabel("Jump to latest")
-                        .padding(.bottom, 10)
-                }
+        }
+        .onChange(of: lastSent) { _, item in
+            if item != nil {
+                withAnimation(.smooth(duration: 0.6)) { timelineScroll.scrollTo(edge: .bottom) }
             }
-            .refreshable { await archive.refresh() }
-            .scrollDismissesKeyboard(.interactively)
-            .task(id: target) {
-                if let target {
-                    await Task.yield()
-                    guard !Task.isCancelled else { return }
-                    timelineScroll.scrollTo(id: target, anchor: .center)
-                }
-            }
-            .onChange(of: lastSent) { _, item in
-                if item != nil {
-                    withAnimation { timelineScroll.scrollTo(edge: .bottom) }
-                }
-            }
-            .onChange(of: groups.count) { count, _ in
-                if count == 0, target == nil, !groups.isEmpty { timelineScroll.scrollTo(edge: .bottom) }
-            }
+        }
+        .onChange(of: groups.count) { count, _ in
+            if count == 0, target == nil, !groups.isEmpty { timelineScroll.scrollTo(edge: .bottom) }
         }
     }
 
@@ -437,7 +884,21 @@ private struct Inbox: View {
                                 PhotoView(archive: archive, entry: entry)
                                     .aspectRatio(4 / 3, contentMode: .fit).clipShape(.rect(cornerRadius: 9))
                             }.buttonStyle(.plain).accessibilityLabel("Open photo " + entry.reference)
-                            if items.count > 1 { metadata(entry) }
+                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .contextMenu {
+                                Button("Open", systemImage: "arrow.up.left.and.arrow.down.right") { selected = entry }
+                                Button("Copy", systemImage: "doc.on.doc") {
+                                    Task { if let image = try? await archive.image(entry, full: true) { UIPasteboard.general.image = image } }
+                                }
+                                Button("Share / Save…", systemImage: "square.and.arrow.up") {
+                                    Task { if let image = try? await archive.image(entry, full: true) { shareItem = ShareItem(image: image) } }
+                                }
+                                Divider()
+                                Button("Edit message", systemImage: "pencil") { editingGroup = items }
+                                Button("Delete message", systemImage: "trash", role: .destructive) { pendingDeleteGroup = items }
+                            } preview: {
+                                ImagePreview(archive: archive, entry: entry)
+                            }
                             if !sharedCaption && !entry.text.isEmpty { Text(entry.text).font(.caption) }
                         }
                     }
@@ -454,13 +915,22 @@ private struct Inbox: View {
                 EmptyView()
             }
             if sharedCaption && !first.text.isEmpty { Text(first.text).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading) }
-            if items.count == 1 { metadata(first) }
+            groupFooter(items)
         }
-        .padding(photoOnly ? 0 : 8)
+        .padding(photoOnly ? 8 : 8)
         .frame(maxWidth: first.kind == .image ? (items.count == 1 ? 290 : 460) : 370)
-        .background(.primary.opacity(photoOnly ? 0 : 0.065), in: RoundedRectangle(cornerRadius: 16))
+        .background(.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 16))
         .overlay {
             if highlighted { RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.6), lineWidth: 2) }
+        }
+        .contextMenu {
+            if first.kind != .image {
+                if !first.text.isEmpty {
+                    Button("Copy text", systemImage: "doc.on.doc") { UIPasteboard.general.string = first.text }
+                }
+                Button("Edit message", systemImage: "pencil") { editingGroup = items }
+                Button("Delete message", systemImage: "trash", role: .destructive) { pendingDeleteGroup = items }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
@@ -477,16 +947,30 @@ private struct Inbox: View {
         }.padding(5)
     }
 
-    private func metadata(_ entry: Entry) -> some View {
-        HStack(spacing: 5) {
-            if entry.category != "GN" {
-                Text(ArchiveCategories.name(entry.category)).font(.caption2).lineLimit(1)
+    private func groupFooter(_ items: [Entry]) -> some View {
+        let first = items[0]
+        return HStack(spacing: 6) {
+            if first.category != "GN" {
+                Text(ArchiveCategories.name(first.category)).font(.caption2).lineLimit(1)
             }
-            Spacer(minLength: 2)
-            Text(entry.time).font(.caption2).lineLimit(1)
-            Button { editing = entry } label: { Image(systemName: "pencil").padding(5) }
-                .buttonStyle(.plain).accessibilityLabel("Edit " + entry.reference)
-        }.foregroundStyle(.secondary)
+            if items.count > 1 {
+                Text("\(items.count) photos").font(.caption2).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text(first.time).font(.caption2).lineLimit(1)
+            Menu {
+                Button("Edit", systemImage: "pencil") { editingGroup = items }
+                Button("Delete", systemImage: "trash", role: .destructive) { pendingDeleteGroup = items }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 28, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Message options")
+        }
+        .foregroundStyle(.secondary)
     }
 
     private func retry(_ error: String) -> some View {
@@ -501,16 +985,124 @@ private struct Inbox: View {
     }
 }
 
-private struct PhotoView: View {
+private struct ShareItem: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
+private struct ShareSheet: UIViewControllerRepresentable {
+    let image: UIImage
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [image], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private struct ImagePreview: View {
     @ObservedObject var archive: ArchiveStore
     let entry: Entry
     @State private var image: UIImage?
+
+    private var previewSize: CGSize {
+        let maxW: CGFloat = 340
+        let maxH: CGFloat = 520
+        guard let image, image.size.width > 0, image.size.height > 0 else {
+            return CGSize(width: 300, height: 225)
+        }
+        let aspect = image.size.width / image.size.height
+        let scale = min(maxW / image.size.width, maxH / image.size.height)
+        let w = max(210, image.size.width * scale)
+        let h = min(maxH, w / max(aspect, 0.01))
+        return CGSize(width: min(maxW, w), height: max(140, h))
+    }
+
     var body: some View {
-        Color.primary.opacity(0.07).overlay {
-            if let image { Image(uiImage: image).resizable().scaledToFill().accessibilityHidden(true) }
-            else { Image(systemName: "photo").foregroundStyle(.tertiary).accessibilityHidden(true) }
-        }.clipped()
-            .task(id: entry.uid) { image = try? await archive.image(entry, full: false) }
+        let size = previewSize
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size.width, height: size.height)
+                    .background(Color.black)
+            } else {
+                Color.primary.opacity(0.08)
+                    .frame(width: size.width, height: size.height)
+                    .overlay { ProgressView() }
+            }
+        }
+        .clipShape(.rect(cornerRadius: 14, style: .continuous))
+        .task {
+            image = archive.cachedImage(entry, full: true) ?? archive.cachedImage(entry, full: false)
+            if let full = try? await archive.image(entry, full: true) { image = full }
+        }
+    }
+}
+
+private struct PhotoView: View {
+    @ObservedObject var archive: ArchiveStore
+    let entry: Entry
+    @State private var loadedImage: UIImage?
+
+    var body: some View {
+        let resolved = loadedImage ?? archive.cachedImage(entry, full: false)
+        Color.primary.opacity(0.06)
+            .overlay {
+                if let resolved {
+                    Image(uiImage: resolved)
+                        .resizable()
+                        .scaledToFill()
+                        .transition(.opacity)
+                        .accessibilityHidden(true)
+                } else {
+                    PhotoShimmerPlaceholder()
+                        .accessibilityHidden(true)
+                }
+            }
+            .clipped()
+            .task(id: entry.uid) {
+                if let existing = archive.cachedImage(entry, full: false) {
+                    if loadedImage == nil { loadedImage = existing }
+                    return
+                }
+                if let fetched = try? await archive.image(entry, full: false) {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        loadedImage = fetched
+                    }
+                }
+            }
+    }
+}
+
+private func bayer8(_ x: Int, _ y: Int) -> Double {
+    var v = 0
+    for i in 0..<3 { v = (v << 2) | ((((x >> i) & 1) ^ ((y >> i) & 1)) << 1) | ((y >> i) & 1) }
+    return (Double(v) + 0.5) / 64.0
+}
+
+/// Animated Bayer-dithered dot field (Magic UI "Dither" style) used as the image loading skeleton.
+private struct PhotoShimmerPlaceholder: View {
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { timeline in
+            Canvas { context, size in
+                let t = timeline.date.timeIntervalSinceReferenceDate
+                let cell: CGFloat = 5
+                let cols = Int(size.width / cell) + 1
+                let rows = Int(size.height / cell) + 1
+                var path = Path()
+                for r in 0..<rows {
+                    let ny = Double(r) / Double(max(rows, 1))
+                    for c in 0..<cols {
+                        let nx = Double(c) / Double(max(cols, 1))
+                        let field = 0.5 + 0.25 * sin(nx * 6 + t * 1.5) + 0.25 * sin(ny * 5 - t * 1.1 + nx * 2)
+                        if field * 0.72 > bayer8(c, r) {
+                            path.addRect(CGRect(x: CGFloat(c) * cell, y: CGFloat(r) * cell, width: cell - 1.3, height: cell - 1.3))
+                        }
+                    }
+                }
+                context.fill(path, with: .color(.primary.opacity(0.26)))
+            }
+        }
     }
 }
 
@@ -570,9 +1162,27 @@ private struct AttachmentViewer: View {
                 else if let error { ContentUnavailableView("Attachment unavailable", systemImage: "exclamationmark.circle", description: Text(error)) }
                 else { ProgressView() }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle(entry.reference).navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack {
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 52, height: 52)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay { Circle().strokeBorder(.primary.opacity(0.18), lineWidth: 0.5) }
+                            .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Done")
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 10)
+            }
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 if export != nil {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Save PDF", systemImage: "square.and.arrow.down") { exporting = true }
@@ -594,7 +1204,13 @@ private struct AttachmentViewer: View {
                     guard let pdf = PDFDocument(data: bytes) else { throw ArchiveError.invalidResponse }
                     document = pdf
                     export = PDFExport(bytes: bytes)
-                } else { image = try await archive.image(entry, full: true) }
+                } else {
+                    if let cachedFull = archive.cachedImage(entry, full: true) {
+                        image = cachedFull
+                    } else {
+                        image = try await archive.image(entry, full: true)
+                    }
+                }
             } catch { self.error = error.localizedDescription }
         }
     }

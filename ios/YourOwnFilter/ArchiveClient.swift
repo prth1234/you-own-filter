@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -112,7 +113,36 @@ enum ArchiveError: LocalizedError {
     }
 }
 
-private final class ArchiveRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+enum MediaDiskCache {
+    private static var directory: URL? {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        return caches.appendingPathComponent("ArchiveMediaCache", isDirectory: true)
+    }
+
+    private static func fileURL(for key: String) -> URL? {
+        guard let dir = directory else { return nil }
+        let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        return dir.appendingPathComponent(digest + ".bin")
+    }
+
+    static func read(_ key: String) -> Data? {
+        guard let url = fileURL(for: key) else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
+    static func write(_ data: Data, for key: String) {
+        guard let dir = directory, let url = fileURL(for: key) else { return }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    static func clear() {
+        guard let dir = directory else { return }
+        try? FileManager.default.removeItem(at: dir)
+    }
+}
+
+private class ArchiveRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         guard let destination = request.url, let original = task.originalRequest?.url else {
@@ -132,6 +162,17 @@ private final class ArchiveRedirects: NSObject, URLSessionTaskDelegate, @uncheck
     }
 }
 
+private final class UploadProgressDelegate: ArchiveRedirects, @unchecked Sendable {
+    let onProgress: @Sendable (Int64, Int64) -> Void
+    init(onProgress: @escaping @Sendable (Int64, Int64) -> Void) {
+        self.onProgress = onProgress
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        onProgress(totalBytesSent, totalBytesExpectedToSend)
+    }
+}
+
 struct ArchiveClient {
     let base: URL
     var token: String?
@@ -140,6 +181,7 @@ struct ArchiveClient {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.urlCache = nil
+        config.httpMaximumConnectionsPerHost = 8
         config.timeoutIntervalForRequest = 45
         return URLSession(configuration: config, delegate: ArchiveRedirects(), delegateQueue: nil)
     }()
@@ -186,7 +228,8 @@ struct ArchiveClient {
         return data
     }
 
-    func upload(_ data: Data, batch: String, position: Int) async throws {
+    func upload(_ data: Data, batch: String, position: Int,
+                onProgress: (@Sendable (Int64, Int64) -> Void)? = nil) async throws {
         let boundary = UUID().uuidString
         var request = makeRequest("upload", method: "POST")
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -198,7 +241,8 @@ struct ArchiveClient {
         body.append(data)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         request.httpBody = body
-        _ = try await fetch(request)
+        let delegate = onProgress.map { UploadProgressDelegate(onProgress: $0) }
+        _ = try await fetch(request, delegate: delegate)
     }
 
     struct Draft: Encodable {
@@ -207,12 +251,16 @@ struct ArchiveClient {
         let category: String
         let link: String?
         let files: [String]
+        var album: String? = nil
     }
     func send(_ draft: Draft) async throws -> [Entry] {
         try await json("messages", method: "POST", body: draft, as: [Entry].self)
     }
     func edit(_ entry: Entry, text: String, category: String) async throws -> Entry {
         try await json("messages/" + entry.uid, method: "PATCH", body: ["text": text, "category": category], as: Entry.self)
+    }
+    func delete(_ entry: Entry) async throws {
+        _ = try await fetch(makeRequest("messages/" + entry.uid, method: "DELETE"))
     }
 
     private func json<Body: Encodable, Result: Decodable>(
@@ -240,8 +288,9 @@ struct ArchiveClient {
         return request
     }
 
-    private func fetch(_ request: URLRequest, login: Bool = false) async throws -> (Data, HTTPURLResponse) {
-        let (data, result) = try await Self.network.data(for: request)
+    private func fetch(_ request: URLRequest, login: Bool = false,
+                       delegate: URLSessionTaskDelegate? = nil) async throws -> (Data, HTTPURLResponse) {
+        let (data, result) = try await Self.network.data(for: request, delegate: delegate)
         guard let response = result as? HTTPURLResponse else { throw ArchiveError.invalidResponse }
         if response.statusCode == 401 && !login { throw ArchiveError.session }
         if !(200..<300).contains(response.statusCode) {

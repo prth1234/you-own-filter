@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { classifyCategory } from '../../../lib/classify.mjs';
 import { categories, initialMessageLimit, safeUrl, type Category } from '../../../lib/model';
 import {
-  cookieName, cookieOptions, createMessages, editMessage, getMedia, hasSession, HttpError,
+  cookieName, cookieOptions, createMessages, deleteMessage, editMessage, getMedia, hasSession, HttpError,
   issueSession, listMessages, photoPath, sessionAge, signIn, uploadPhoto, type Draft,
 } from '../../../lib/server';
 
@@ -105,10 +105,13 @@ export async function POST(request: NextRequest, { params }: Context) {
       return json({ ok: true });
     }
     if (action === 'messages') {
-      const { batch, text: input, category: chosen, link, files } = await request.json();
+      const { batch, text: input, category: chosen, link, files, album: requestedAlbum } = await request.json();
       if (typeof batch !== 'string' || !uuid.test(batch) || !Array.isArray(files) || files.length > 12
         || files.some(file => typeof file !== 'string' || !file.length || file.length > 255)) {
         throw new HttpError(400, 'Invalid message.');
+      }
+      if (requestedAlbum !== undefined && requestedAlbum !== null && (typeof requestedAlbum !== 'string' || !requestedAlbum.length || requestedAlbum.length > 128)) {
+        throw new HttpError(400, 'Invalid album identifier.');
       }
       const text = note(input);
       const url = typeof link === 'string' && link.length <= 4096 ? safeUrl(link) : null;
@@ -116,10 +119,11 @@ export async function POST(request: NextRequest, { params }: Context) {
       if (files.length && url) throw new HttpError(400, 'Send links and photos separately.');
       if (!files.length && !url && !text) throw new HttpError(400, 'Write a note, paste a link, or attach photos.');
       const selected = category(chosen);
+      const albumId = typeof requestedAlbum === 'string' ? requestedAlbum : (files.length > 1 ? batch : null);
       const drafts: Draft[] = (files.length ? files : [null]).map((file, index) => ({
         uid: `${batch}-${index}`, position: index, kind: file ? 'image' : url ? 'link' : 'note',
         category: selected, text, url, file_name: file, object_path: file ? photoPath(batch, index) : null,
-        album: files.length > 1 ? batch : null,
+        album: file ? albumId : null,
       }));
       return json(await createMessages(drafts), 201);
     }
@@ -136,5 +140,16 @@ export async function PATCH(request: NextRequest, { params }: Context) {
     const body = await request.json();
     const item = await editMessage(uid, note(body.text), category(body.category));
     return item ? json(item) : json({ error: 'Message not found.' }, 404);
+  } catch (error) { return fail(error); }
+}
+
+export async function DELETE(request: NextRequest, { params }: Context) {
+  try {
+    sameOrigin(request);
+    authorize(request);
+    const [action, uid, extra] = (await params).route;
+    if (action !== 'messages' || !uid || extra) return json({ error: 'Not found.' }, 404);
+    const deleted = await deleteMessage(uid);
+    return deleted ? json({ ok: true }) : json({ error: 'Message not found.' }, 404);
   } catch (error) { return fail(error); }
 }

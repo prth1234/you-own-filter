@@ -200,6 +200,27 @@ export async function editMessage(uid: string, text: string, category: Category)
   return (data as Message[])[0] as Message | undefined;
 }
 
+export async function deleteMessage(uid: string) {
+  if (localMode()) {
+    return updateLocal(state => {
+      const index = state.messages.findIndex(item => item.uid === uid);
+      if (index < 0) return false;
+      state.messages.splice(index, 1);
+      return true;
+    });
+  }
+  const db = admin();
+  const { data: existing, error: fetchError } = await db.from('messages').select('uid,object_path').eq('uid', uid).maybeSingle();
+  if (fetchError) throw fetchError;
+  if (!existing) return false;
+  const { error } = await db.from('messages').delete().eq('uid', uid);
+  if (error) throw error;
+  if (existing.object_path) {
+    await db.storage.from(bucket).remove([existing.object_path, thumbPath(existing.object_path)]).catch(() => undefined);
+  }
+  return true;
+}
+
 export const photoPath = (batch: string, index: number) => `live/${batch}-${index}.jpg`;
 export const thumbPath = (original: string) => `thumb/${original.replace(/\.[a-z]+$/i, '')}.webp`;
 
@@ -247,11 +268,14 @@ export async function getMedia(path: string, thumbnail: boolean, download: boole
       headers: {
         'Content-Type': name.endsWith('.pdf') ? 'application/pdf' : name.endsWith('.webp') ? 'image/webp' : 'image/jpeg',
         'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${name.split('/').at(-1)}"`,
-        'Cache-Control': 'private, no-store',
+        'Cache-Control': download ? 'private, no-store' : 'private, max-age=604800, stale-while-revalidate=86400',
       },
     });
   }
   const { data, error } = await admin().storage.from(bucket).createSignedUrl(name, 90, download ? { download } : {});
   if (error) throw new HttpError(404, 'Attachment unavailable.');
-  return new Response(null, { status: 307, headers: { Location: data.signedUrl, 'Cache-Control': 'private, no-store' } });
+  return new Response(null, {
+    status: 307,
+    headers: { Location: data.signedUrl, 'Cache-Control': download ? 'private, no-store' : 'private, max-age=60' },
+  });
 }
