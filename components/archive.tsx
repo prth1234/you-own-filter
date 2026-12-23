@@ -852,8 +852,9 @@ function Composer({ append, aiEnabled, editingGroup, cancelEdit, onEdited, local
   </form>;
 }
 
-function Chat({ initialMessages, loadError, dark, toggle, aiEnabled }: {
-  initialMessages: Message[]; loadError: boolean; dark: boolean; toggle: () => void; aiEnabled: boolean;
+function Chat({ initialMessages, loadError, dark, themeMode, setThemeMode, aiEnabled }: {
+  initialMessages: Message[]; loadError: boolean; dark: boolean;
+  themeMode: 'system' | 'light' | 'dark'; setThemeMode: (mode: 'system' | 'light' | 'dark') => void; aiEnabled: boolean;
 }) {
   const [messages, setMessages] = useState(initialMessages);
   const [query, setQuery] = useState('');
@@ -1173,12 +1174,20 @@ function Chat({ initialMessages, loadError, dark, toggle, aiEnabled }: {
               <Ellipsis size={18} />
             </button>
             {moreMenu && <div className="floating-menu header-popover" role="menu">
-              <button type="button" role="menuitem" onClick={() => { toggle(); setMoreMenu(false); }}>
-                {dark ? <Sun /> : <Moon />} {dark ? 'Switch to light mode' : 'Switch to dark mode'}
-              </button>
+              <div className="theme-segmented" role="radiogroup" aria-label="Appearance">
+                {(['system', 'light', 'dark'] as const).map(mode => (
+                  <button key={mode} type="button" role="radio" aria-checked={themeMode === mode}
+                    className={themeMode === mode ? 'active' : ''}
+                    onClick={() => setThemeMode(mode)}>
+                    {mode === 'system' ? 'System' : mode === 'light' ? 'Light' : 'Dark'}
+                  </button>
+                ))}
+              </div>
+              <div className="menu-sep" aria-hidden="true" />
               <button type="button" role="menuitem" onClick={() => { setMoreMenu(false); refreshNowRef.current?.(); banner('Archive refreshed'); }}>
                 <RefreshCw size={15} /> Refresh archive
               </button>
+              <div className="menu-sep" aria-hidden="true" />
               <button type="button" role="menuitem" className="danger-item" onClick={() => { setMoreMenu(false); void logout(); }}>
                 <LogOut size={15} /> Sign out
               </button>
@@ -1283,17 +1292,24 @@ function Chat({ initialMessages, loadError, dark, toggle, aiEnabled }: {
 export default function Archive({ signedIn, initialMessages, loadError, aiEnabled }: {
   signedIn: boolean; initialMessages: Message[]; loadError: boolean; aiEnabled: boolean;
 }) {
-  const [dark, setDark] = useState(false);
+  const [themeMode, setThemeModeState] = useState<'system' | 'light' | 'dark'>('system');
+  const [systemDark, setSystemDark] = useState(false);
   useEffect(() => {
     const saved = localStorage.getItem('archive-theme');
-    if (saved) setDark(saved === 'dark');
-    else setDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
+    if (saved === 'light' || saved === 'dark' || saved === 'system') setThemeModeState(saved);
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    setSystemDark(mq.matches);
+    const listener = (event: MediaQueryListEvent) => setSystemDark(event.matches);
+    mq.addEventListener('change', listener);
+    return () => mq.removeEventListener('change', listener);
   }, []);
-  const toggle = () => {
-    setDark(!dark);
-    localStorage.setItem('archive-theme', dark ? 'light' : 'dark');
+  const setThemeMode = (mode: 'system' | 'light' | 'dark') => {
+    setThemeModeState(mode);
+    localStorage.setItem('archive-theme', mode);
   };
+  const dark = themeMode === 'system' ? systemDark : themeMode === 'dark';
+  const toggle = () => setThemeMode(dark ? 'light' : 'dark');
   return <div className={`theme ${dark ? 'dark' : ''}`} data-theme={dark ? 'dark' : 'light'}>{signedIn
-    ? <Chat initialMessages={initialMessages} loadError={loadError} aiEnabled={aiEnabled} dark={dark} toggle={toggle} />
+    ? <Chat initialMessages={initialMessages} loadError={loadError} aiEnabled={aiEnabled} dark={dark} themeMode={themeMode} setThemeMode={setThemeMode} />
     : <Login dark={dark} toggle={toggle} />}</div>;
 }

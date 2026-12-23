@@ -175,7 +175,22 @@ h1, h2, p { margin: 0; }
 .floating-menu button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
 .floating-menu button svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
 .floating-menu .danger-item, .floating-menu .danger-item svg { color: var(--error); }
-.header-popover { top: calc(100% + 8px); right: 0; }
+.header-popover { top: calc(100% + 8px); right: 0; min-width: 196px; }
+.theme-segmented {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px;
+  padding: 2px; margin: 2px 2px 4px; border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.theme-segmented button {
+  display: grid; place-items: center; padding: 5px 8px; border-radius: 8px;
+  font-size: 12px; font-weight: 550; text-align: center; color: var(--muted);
+  white-space: nowrap; transition: background .15s, color .15s, box-shadow .15s;
+}
+.theme-segmented button.active {
+  background: var(--surface); color: var(--text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+.menu-sep { height: 1px; background: var(--glass-border); margin: 3px 6px; }
 .plus-popover { bottom: calc(100% + 10px); left: 0; }
 
 .filter-strip {
