@@ -784,7 +784,11 @@ private struct Inbox: View {
             LazyVStack(spacing: 11) {
                 if archive.entries.isEmpty {
                     if let error = archive.error { retry(error) }
-                    else if archive.loading || !archive.fullHistory { ProgressView().padding(25) }
+                    else if archive.loading || !archive.fullHistory {
+                        SpinningTextLoader(text: "filter • loading • archive • ")
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 210)
+                    }
                     else { ContentUnavailableView("Start your archive", systemImage: "bubble", description: Text("Send a photo, link, or note to yourself.")) }
                 }
                 ForEach(Array(groups.enumerated()), id: \.element[0].uid) { index, group in
@@ -1013,6 +1017,34 @@ private struct Inbox: View {
 
     private func resetSearch() {
         query = ""; kind = nil; category = nil; jump = nil; inTimeline = false; searching = false
+    }
+}
+
+private struct SpinningTextLoader: View {
+    let text: String
+    var radius: CGFloat = 42
+    @State private var spinning = false
+
+    var body: some View {
+        let chars = Array(text)
+        let step = 360.0 / Double(max(1, chars.count))
+        ZStack {
+            ForEach(Array(chars.enumerated()), id: \.offset) { index, ch in
+                Text(String(ch))
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .offset(y: -radius)
+                    .rotationEffect(.degrees(Double(index) * step))
+            }
+        }
+        .frame(width: radius * 2 + 24, height: radius * 2 + 24)
+        .rotationEffect(.degrees(spinning ? 360 : 0))
+        .onAppear {
+            withAnimation(.linear(duration: 9).repeatForever(autoreverses: false)) {
+                spinning = true
+            }
+        }
+        .accessibilityLabel("Loading archive")
     }
 }
 
