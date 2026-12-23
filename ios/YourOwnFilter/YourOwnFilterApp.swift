@@ -538,6 +538,7 @@ private struct Inbox: View {
     @State private var pendingDeleteGroup: [Entry]?
     @State private var deleteError: String?
     @State private var shareItem: ShareItem?
+    @State private var showSettingsMenu = false
     @State private var lastSent: String?
     @State private var timelineScroll = ScrollPosition(idType: String.self)
     @State private var timelinePosition: TimelinePosition = .latest
@@ -662,19 +663,28 @@ private struct Inbox: View {
                         .fill(.primary.opacity(0.11))
                         .frame(width: 0.5, height: 18)
 
-                    Menu {
-                        Picker("Appearance", selection: $appearance) {
-                            Text("System").tag("")
-                            Text("Light").tag("light")
-                            Text("Dark").tag("dark")
-                        }
-                        Button("Refresh archive", systemImage: "arrow.clockwise") { Task { await archive.refresh() } }
-                        Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { archive.signOut() }
-                    } label: {
+                    Button { showSettingsMenu = true } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 15, weight: .medium))
                             .frame(width: 36, height: 40)
-                    }.accessibilityLabel("Archive settings")
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Archive settings")
+                    .popover(isPresented: $showSettingsMenu, arrowEdge: .top) {
+                        SettingsPopover(
+                            appearance: $appearance,
+                            onRefresh: {
+                                showSettingsMenu = false
+                                Task { await archive.refresh() }
+                            },
+                            onSignOut: {
+                                showSettingsMenu = false
+                                archive.signOut()
+                            }
+                        )
+                        .presentationCompactAdaptation(.popover)
+                    }
                 }
                 .foregroundStyle(.primary)
                 .background(.ultraThinMaterial, in: Capsule())
@@ -882,8 +892,14 @@ private struct Inbox: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Button { selected = entry } label: {
                                 PhotoView(archive: archive, entry: entry)
-                                    .aspectRatio(4 / 3, contentMode: .fit).clipShape(.rect(cornerRadius: 9))
-                            }.buttonStyle(.plain).accessibilityLabel("Open photo " + entry.reference)
+                                    .aspectRatio(4 / 3, contentMode: .fit)
+                                    .clipShape(.rect(cornerRadius: 9))
+                                    .contentShape(RoundedRectangle(cornerRadius: 9))
+                            }
+                            .buttonStyle(.plain)
+                            .clipped()
+                            .contentShape(.interaction, RoundedRectangle(cornerRadius: 9))
+                            .accessibilityLabel("Open photo " + entry.reference)
                             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .contextMenu {
                                 Button("Open", systemImage: "arrow.up.left.and.arrow.down.right") { selected = entry }
@@ -916,6 +932,7 @@ private struct Inbox: View {
             }
             if sharedCaption && !first.text.isEmpty { Text(first.text).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading) }
             groupFooter(items)
+                .zIndex(2)
         }
         .padding(photoOnly ? 8 : 8)
         .frame(maxWidth: first.kind == .image ? (items.count == 1 ? 290 : 460) : 370)
@@ -958,17 +975,10 @@ private struct Inbox: View {
             }
             Spacer(minLength: 4)
             Text(first.time).font(.caption2).lineLimit(1)
-            Menu {
-                Button("Edit", systemImage: "pencil") { editingGroup = items }
-                Button("Delete", systemImage: "trash", role: .destructive) { pendingDeleteGroup = items }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 28, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Message options")
+            MessageMenuButton(
+                onEdit: { editingGroup = items },
+                onDelete: { pendingDeleteGroup = items }
+            )
         }
         .foregroundStyle(.secondary)
     }
@@ -982,6 +992,133 @@ private struct Inbox: View {
 
     private func resetSearch() {
         query = ""; kind = nil; category = nil; jump = nil; inTimeline = false; searching = false
+    }
+}
+
+private struct SettingsPopover: View {
+    @Binding var appearance: String
+    let onRefresh: () -> Void
+    let onSignOut: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Theme", selection: $appearance) {
+                Text("System").tag("")
+                Text("Light").tag("light")
+                Text("Dark").tag("dark")
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 10)
+            .padding(.top, 10)
+            .padding(.bottom, 4)
+
+            Divider().padding(.horizontal, 8)
+
+            Button(action: onRefresh) {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 18)
+                    Text("Refresh archive")
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Divider().padding(.horizontal, 8)
+
+            Button(action: onSignOut) {
+                HStack(spacing: 10) {
+                    Image(systemName: "rectangle.portrait.and.arrow.right")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.red)
+                        .frame(width: 18)
+                    Text("Sign out")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.red)
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(width: 210)
+    }
+}
+
+private struct MessageMenuButton: View {
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+    @State private var open = false
+
+    var body: some View {
+        Button {
+            open = true
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 42, height: 32)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Message options")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    open = false
+                    onEdit()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 18)
+                        Text("Edit")
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Divider().padding(.horizontal, 10)
+
+                Button {
+                    open = false
+                    onDelete()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.red)
+                            .frame(width: 18)
+                        Text("Delete")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.red)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(width: 148)
+            .presentationCompactAdaptation(.popover)
+        }
     }
 }
 

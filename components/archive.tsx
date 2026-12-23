@@ -4,7 +4,7 @@ import {
   ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Camera, Check,
   ChevronLeft, ChevronRight, CircleHelp, Ellipsis, FileText, Image as ImageIcon, Link2,
   ListFilter, LockKeyhole, LogOut, MessageSquare, Minus, Pencil, Plus, RefreshCw, Search,
-  SlidersHorizontal, X,
+  SlidersHorizontal, Trash2, X,
 } from 'lucide-react';
 import { SiStarbucks } from 'react-icons/si';
 import { Button } from '@openai/apps-sdk-ui/components/Button';
@@ -324,7 +324,7 @@ function GroupFooter({ group, editGroup, requestDelete }: {
           <Pencil size={15} /> Edit
         </button>
         <button type="button" role="menuitem" className="danger-item" onClick={() => { setOpen(false); requestDelete(group); }}>
-          <X size={15} /> Delete
+          <Trash2 size={15} /> Delete
         </button>
       </div>}
     </div>

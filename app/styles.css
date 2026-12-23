@@ -158,22 +158,22 @@ h1, h2, p { margin: 0; }
 }
 
 .floating-menu {
-  position: absolute; z-index: 8; min-width: 196px; padding: 6px;
-  border-radius: 15px;
+  position: absolute; z-index: 8; min-width: 168px; padding: 5px;
+  border-radius: 14px;
   background: color-mix(in srgb, var(--surface) 84%, transparent);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
   border: 0.5px solid var(--glass-border);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
-  display: grid; gap: 2px;
+  display: grid; gap: 1px;
 }
 .floating-menu button {
-  display: flex; align-items: center; gap: 10px; width: 100%; border: 0; border-radius: 10px;
-  padding: 9px 11px; background: transparent; color: var(--text); font-size: 13.5px; text-align: left;
+  display: flex; align-items: center; gap: 9px; width: 100%; border: 0; border-radius: 9px;
+  padding: 7px 10px; background: transparent; color: var(--text); font-size: 13px; text-align: left;
   transition: background .14s;
 }
 .floating-menu button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
-.floating-menu button svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.floating-menu button svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
 .floating-menu .danger-item, .floating-menu .danger-item svg { color: var(--error); }
 .header-popover { top: calc(100% + 8px); right: 0; }
 .plus-popover { bottom: calc(100% + 10px); left: 0; }
