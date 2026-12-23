@@ -484,12 +484,13 @@ dialog::backdrop { background: #0009; }
 .edit-dialog label { margin-top: 10px; }
 .edit-dialog textarea { resize: vertical; }
 .header-logo.starbucks-logo {
-  width: 34px; height: 34px; border-radius: 0; border: 0; box-shadow: none;
-  background: transparent;
+  width: 34px; height: 34px; border-radius: 50%; border: 0;
+  background: #fff;
   -webkit-backdrop-filter: none; backdrop-filter: none;
-  filter: drop-shadow(0 1px 6px rgba(4, 184, 76, 0.32));
+  box-shadow: 0 2px 10px rgba(4, 184, 76, 0.28);
+  overflow: hidden;
 }
-.brand-icon-green { background: rgba(4, 184, 76, 0.14); color: #04b84c; }
+.brand-icon-green { background: #fff; color: #04b84c; border-radius: 50%; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
 .album-count { font-size: 10px; color: var(--muted); white-space: nowrap; }
 .msg-menu-wrap { position: relative; flex: none; }
 .msg-popover { right: 0; bottom: calc(100% + 6px); min-width: 150px; }

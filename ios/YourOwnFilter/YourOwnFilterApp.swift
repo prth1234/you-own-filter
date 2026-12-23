@@ -453,7 +453,9 @@ private struct BrandLogo: View {
             .interpolation(.high)
             .scaledToFit()
             .frame(width: size, height: size)
-            .shadow(color: Color(red: 0.02, green: 0.72, blue: 0.30).opacity(0.32), radius: 5, y: 1)
+            .background(Color.white, in: Circle())
+            .clipShape(Circle())
+            .shadow(color: Color(red: 0.02, green: 0.72, blue: 0.30).opacity(0.28), radius: 5, y: 1)
     }
 }
 
