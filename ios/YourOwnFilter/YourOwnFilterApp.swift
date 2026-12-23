@@ -927,10 +927,9 @@ private struct Inbox: View {
                                 .foregroundStyle(.tertiary)
                         }
                         .padding(8)
-                        .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                                .strokeBorder(meta.tint.opacity(0.45), lineWidth: 1)
                         }
                     }
                 }
@@ -1055,9 +1054,7 @@ private struct LinkIconBadge: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(meta.tint.opacity(0.14))
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(meta.tint.opacity(0.22), lineWidth: 0.5)
+                .strokeBorder(meta.tint.opacity(0.55), lineWidth: 1)
             Image(systemName: meta.symbol)
                 .font(.system(size: size * 0.40, weight: .semibold))
                 .foregroundStyle(meta.tint)
@@ -1133,10 +1130,9 @@ private struct BookmarkResultRow: View {
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.primary.opacity(0.038), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(.primary.opacity(0.075), lineWidth: 0.5)
+                .strokeBorder((linkMeta?.tint ?? .primary).opacity(linkMeta != nil ? 0.45 : 0.14), lineWidth: 1)
         }
     }
 }

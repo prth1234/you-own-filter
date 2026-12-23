@@ -379,7 +379,7 @@ function ExternalCard({ message }: { message: Message }) {
   const url = message.url ? safeUrl(message.url) : null;
   if (!url) return null;
   const meta = linkMeta(url);
-  return <a className="attachment-card sleek-link-card" href={url} target="_blank" rel="noreferrer">
+  return <a className={`attachment-card sleek-link-card link-card-${meta.tint}`} href={url} target="_blank" rel="noreferrer">
     <span className={`attachment-icon link-tint-${meta.tint}`}><Link2 size={17} /></span>
     <span className="attachment-label"><strong>{meta.title}</strong><span>{meta.subtitle}</span></span>
     <ArrowUpRight size={15} className="attachment-arrow" />
@@ -439,7 +439,7 @@ function Result({ message, jump, localPreviews }: {
   if (meta) parts.push(trimmed ? meta.host : meta.subtitle);
   if (message.category !== 'GN') parts.push(categories[message.category]);
   parts.push(dateLabel(message.created_at));
-  return <button className="result sleek-result" onClick={() => jump(message.uid)} title={`Jump to ${message.id} in chat`}>
+  return <button className={`result sleek-result ${meta ? `link-card-${meta.tint}` : ''}`} onClick={() => jump(message.uid)} title={`Jump to ${message.id} in chat`}>
     <span className={`result-icon ${meta ? `link-tint-${meta.tint}` : ''}`}>{message.kind === 'image' && message.object_path
       ? <img src={localPreviews.get(message.uid) || media(message, '?thumb=1')} alt="" decoding="async" /> : <Icon size={17} />}</span>
     <span className="result-content">

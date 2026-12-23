@@ -499,27 +499,33 @@ dialog::backdrop { background: #0009; }
 .editing-banner span { flex: 1; }
 .editing-banner .icon-button { width: 24px; height: 24px; }
 .sleek-link-card {
-  background: color-mix(in srgb, var(--text) 4%, transparent);
-  border: 0.5px solid var(--glass-border);
+  background: transparent;
+  border: 1px solid var(--glass-border);
   border-radius: 12px;
 }
+.sleek-link-card:hover { background: transparent; filter: brightness(1.12); }
 .sleek-result {
-  background: color-mix(in srgb, var(--text) 3.8%, transparent);
-  border: 0.5px solid var(--glass-border);
+  background: transparent;
+  border: 1px solid var(--glass-border);
   border-radius: 14px;
   padding: 9px 12px;
 }
-.sleek-result:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
-.sleek-result .result-icon { width: 40px; height: 40px; border-radius: 10px; }
+.sleek-result:hover { background: transparent; filter: brightness(1.12); }
+.sleek-result .result-icon { width: 40px; height: 40px; border-radius: 10px; background: transparent; }
 .sleek-result .result-content { gap: 2px; }
 .sleek-result .result-content strong { font-size: 14.5px; font-weight: 560; }
 .result-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-arrow { color: var(--muted); opacity: 0.55; }
-.link-tint-ig { background: rgba(227, 64, 115, 0.14); color: #e34073; border: 0.5px solid rgba(227, 64, 115, 0.24); }
-.link-tint-yt { background: rgba(245, 51, 51, 0.14); color: #f53333; border: 0.5px solid rgba(245, 51, 51, 0.24); }
-.link-tint-pin { background: rgba(230, 36, 61, 0.14); color: #e6243d; border: 0.5px solid rgba(230, 36, 61, 0.24); }
-.link-tint-shop { background: rgba(41, 143, 242, 0.14); color: #298ff2; border: 0.5px solid rgba(41, 143, 242, 0.24); }
-.link-tint-web { background: rgba(4, 184, 76, 0.14); color: #04b84c; border: 0.5px solid rgba(4, 184, 76, 0.24); }
+.link-card-ig { border-color: rgba(227, 64, 115, 0.45); }
+.link-card-yt { border-color: rgba(245, 51, 51, 0.45); }
+.link-card-pin { border-color: rgba(230, 36, 61, 0.45); }
+.link-card-shop { border-color: rgba(41, 143, 242, 0.45); }
+.link-card-web { border-color: rgba(4, 184, 76, 0.45); }
+.link-tint-ig { background: transparent; color: #e34073; border: 1px solid rgba(227, 64, 115, 0.55); }
+.link-tint-yt { background: transparent; color: #f53333; border: 1px solid rgba(245, 51, 51, 0.55); }
+.link-tint-pin { background: transparent; color: #e6243d; border: 1px solid rgba(230, 36, 61, 0.55); }
+.link-tint-shop { background: transparent; color: #298ff2; border: 1px solid rgba(41, 143, 242, 0.55); }
+.link-tint-web { background: transparent; color: #04b84c; border: 1px solid rgba(4, 184, 76, 0.55); }
 .edit-dialog .edit-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .edit-actions .primary { margin-top: 0; }
 .danger-ghost, .danger-button {
