@@ -862,8 +862,13 @@ private struct Inbox: View {
                 withAnimation(.smooth(duration: 0.6)) { timelineScroll.scrollTo(edge: .bottom) }
             }
         }
-        .onChange(of: groups.count) { count, _ in
-            if count == 0, target == nil, !groups.isEmpty { timelineScroll.scrollTo(edge: .bottom) }
+        .onChange(of: groups.count) { oldCount, newCount in
+            if oldCount == 0, target == nil, newCount > 0, let lastID = groups.last?.first?.uid {
+                Task { @MainActor in
+                    await Task.yield()
+                    timelineScroll.scrollTo(id: lastID, anchor: .bottom)
+                }
+            }
         }
     }
 
@@ -1067,7 +1072,7 @@ private struct LinkMeta {
                 title: isReel ? "Instagram Reel" : "Instagram",
                 subtitle: host,
                 host: host,
-                symbol: isReel ? "play.rectangle.fill" : "camera.fill",
+                symbol: "instagram",
                 tint: Color(red: 0.89, green: 0.25, blue: 0.45)
             )
         }
@@ -1091,15 +1096,41 @@ private struct LinkMeta {
     }
 }
 
+private struct InstagramOutlineIcon: View {
+    let size: CGFloat
+    let color: Color
+
+    var body: some View {
+        let stroke = max(1.4, size * 0.095)
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+                .strokeBorder(color, lineWidth: stroke)
+            Circle()
+                .strokeBorder(color, lineWidth: stroke)
+                .frame(width: size * 0.44, height: size * 0.44)
+            Circle()
+                .fill(color)
+                .frame(width: stroke * 1.15, height: stroke * 1.15)
+                .offset(x: size * 0.24, y: -size * 0.24)
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 private struct LinkIconBadge: View {
     let meta: LinkMeta
     var size: CGFloat = 38
 
     var body: some View {
-        Image(systemName: meta.symbol)
-            .font(.system(size: size * 0.44, weight: .semibold))
-            .foregroundStyle(meta.tint)
-            .frame(width: size * 0.85, height: size * 0.85)
+        if meta.symbol == "instagram" {
+            InstagramOutlineIcon(size: size * 0.56, color: meta.tint)
+                .frame(width: size * 0.85, height: size * 0.85)
+        } else {
+            Image(systemName: meta.symbol)
+                .font(.system(size: size * 0.44, weight: .semibold))
+                .foregroundStyle(meta.tint)
+                .frame(width: size * 0.85, height: size * 0.85)
+        }
     }
 }
 

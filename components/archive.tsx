@@ -375,12 +375,20 @@ function linkMeta(raw: string) {
   }
 }
 
+function InstagramOutlineIcon({ size = 19 }: { size?: number }) {
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="3" width="18" height="18" rx="5" ry="5" />
+    <circle cx="12" cy="12" r="4" />
+    <circle cx="17.5" cy="6.5" r="0.9" fill="currentColor" stroke="none" />
+  </svg>;
+}
+
 function ExternalCard({ message }: { message: Message }) {
   const url = message.url ? safeUrl(message.url) : null;
   if (!url) return null;
   const meta = linkMeta(url);
   return <a className={`attachment-card sleek-link-card link-card-${meta.tint}`} href={url} target="_blank" rel="noreferrer">
-    <span className={`attachment-icon link-tint-${meta.tint}`}><Link2 size={17} /></span>
+    <span className={`attachment-icon link-tint-${meta.tint}`}>{meta.tint === 'ig' ? <InstagramOutlineIcon size={19} /> : <Link2 size={17} />}</span>
     <span className="attachment-label"><strong>{meta.title}</strong><span>{meta.subtitle}</span></span>
     <ArrowUpRight size={15} className="attachment-arrow" />
   </a>;
@@ -441,7 +449,8 @@ function Result({ message, jump, localPreviews }: {
   parts.push(dateLabel(message.created_at));
   return <button className={`result sleek-result ${meta ? `link-card-${meta.tint}` : ''}`} onClick={() => jump(message.uid)} title={`Jump to ${message.id} in chat`}>
     <span className={`result-icon ${meta ? `link-tint-${meta.tint}` : ''}`}>{message.kind === 'image' && message.object_path
-      ? <img src={localPreviews.get(message.uid) || media(message, '?thumb=1')} alt="" decoding="async" /> : <Icon size={17} />}</span>
+      ? <img src={localPreviews.get(message.uid) || media(message, '?thumb=1')} alt="" decoding="async" />
+      : meta?.tint === 'ig' ? <InstagramOutlineIcon size={19} /> : <Icon size={17} />}</span>
     <span className="result-content">
       <strong>{title}</strong>
       <span className="result-sub">{parts.join(' · ')}</span>
