@@ -236,6 +236,19 @@ final class ArchiveStore: ObservableObject {
     func send(_ draft: ArchiveClient.Draft, photos: [Data],
               onProgress: (@MainActor (Double) -> Void)? = nil) async throws {
         guard let client else { throw ArchiveError.session }
+        var bgTask = UIBackgroundTaskIdentifier.invalid
+        bgTask = UIApplication.shared.beginBackgroundTask(withName: "HouseUpload") {
+            if bgTask != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTask)
+                bgTask = .invalid
+            }
+        }
+        defer {
+            if bgTask != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTask)
+                bgTask = .invalid
+            }
+        }
         if !photos.isEmpty {
             let tracker = UploadBatchTracker(total: photos.count)
             try await withThrowingTaskGroup(of: Void.self) { group in
@@ -325,6 +338,19 @@ final class ArchiveStore: ObservableObject {
     func editGroup(original: [Entry], kept: [Entry], newPhotos: [Data], text: String, category: String,
                    link: String?, batch: String, onProgress: (@MainActor (Double) -> Void)? = nil) async throws {
         guard let client else { throw ArchiveError.session }
+        var bgTask = UIBackgroundTaskIdentifier.invalid
+        bgTask = UIApplication.shared.beginBackgroundTask(withName: "HouseEditUpload") {
+            if bgTask != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTask)
+                bgTask = .invalid
+            }
+        }
+        defer {
+            if bgTask != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTask)
+                bgTask = .invalid
+            }
+        }
         let keptIds = Set(kept.map(\.uid))
         let removed = original.filter { !keptIds.contains($0.uid) }
 
