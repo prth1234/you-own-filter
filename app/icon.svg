@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <rect width="120" height="120" rx="26" fill="#141416"/>
+  <g transform="translate(14 14) scale(0.77)">
+  <path d="M16 106 V36 H36 V16 H84 V36 H104 V106" fill="none" stroke="#FFFFFF" stroke-width="6.5" stroke-linejoin="miter" stroke-linecap="square"/>
+  <line x1="36" y1="36" x2="36" y2="106" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="square"/>
+  <line x1="84" y1="36" x2="84" y2="106" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="square"/>
+  <rect x="49.5" y="36.5" width="21" height="69.5" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="miter"/>
+  <line x1="51" y1="38.00" x2="69" y2="51.20" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="square"/><line x1="69" y1="38.00" x2="51" y2="51.20" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="square"/><line x1="51" y1="51.20" x2="69" y2="64.40" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="square"/><line x1="69" y1="51.20" x2="51" y2="64.40" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="square"/><line x1="51" y1="64.40" x2="69" y2="77.60" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="square"/><line x1="69" y1="64.40" x2="51" y2="77.60" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="square"/><line x1="51" y1="77.60" x2="69" y2="90.80" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="square"/><line x1="69" y1="77.60" x2="51" y2="90.80" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="square"/><line x1="51" y1="90.80" x2="69" y2="104.00" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="square"/><line x1="69" y1="90.80" x2="51" y2="104.00" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="square"/>
+</g>
+</svg>

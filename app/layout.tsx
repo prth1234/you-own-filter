@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   title: 'Your Own Filter',
   description: 'A private, searchable archive for everything you save.',
   manifest: '/manifest.webmanifest',
-  icons: { icon: '/icon-192.png', apple: '/apple-touch-icon.png' },
+  icons: { icon: [{ url: '/icon.svg', type: 'image/svg+xml' }, { url: '/favicon.png', sizes: '32x32', type: 'image/png' }, { url: '/icon-192.png', sizes: '192x192', type: 'image/png' }], apple: '/apple-touch-icon.png' },
   appleWebApp: { capable: true, statusBarStyle: 'default', title: 'Your Own Filter' },
   robots: { index: false, follow: false },
 };
