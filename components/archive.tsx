@@ -180,7 +180,7 @@ function PhotoThumb({ src, alt }: { src: string; alt: string }) {
   }, [src]);
   return <>
     {!ready && <DitherSkeleton />}
-    <img ref={imgRef} decoding="async" src={src} alt={alt}
+    <img ref={imgRef} loading="lazy" decoding="async" src={src} alt={alt}
       className={ready ? 'photo-ready' : 'photo-loading'}
       onLoad={() => setReady(true)} onError={() => setReady(true)} />
   </>;
@@ -641,19 +641,13 @@ function Composer({ append, aiEnabled, editingGroup, cancelEdit, onEdited, local
       if (editingGroup) {
         const keptIds = new Set(existingItems.map(item => item.uid));
         const removed = editingGroup.filter(item => !keptIds.has(item.uid));
-        for (const item of removed) {
-          await api('messages/' + item.uid, { method: 'DELETE' });
-        }
+        await Promise.all(removed.map(item => api('messages/' + item.uid, { method: 'DELETE' })));
         setProgress(current => Math.max(current, 28));
-        const updated: Message[] = [];
-        for (const item of existingItems) {
-          if (item.text !== caption || item.category !== chosenCategory) {
-            const result = await sendJson('messages/' + item.uid, { text: caption, category: chosenCategory }, 'PATCH') as Message;
-            updated.push(result);
-          } else {
-            updated.push(item);
-          }
-        }
+        const updated = await Promise.all(existingItems.map(item =>
+          (item.text !== caption || item.category !== chosenCategory)
+            ? sendJson('messages/' + item.uid, { text: caption, category: chosenCategory }, 'PATCH') as Promise<Message>
+            : Promise.resolve(item)
+        ));
         setProgress(current => Math.max(current, 45));
         let added: Message[] = [];
         const handedOffPreviews = [...photoPreviews];
@@ -1271,19 +1265,24 @@ function Chat({ initialMessages, loadError, dark, themeMode, setThemeMode, aiEna
     {confirmDeleteGroup && <Dialog title="Delete message" className="edit-dialog" close={() => { if (!deleting) setConfirmDeleteGroup(null); }}>
       <form onSubmit={async event => {
         event.preventDefault();
+        const targetGroup = confirmDeleteGroup;
+        const removedSet = new Set(targetGroup.map(item => item.uid));
+        const snapshot = messages;
+        const previousEdit = editingGroup;
+        // Optimistic UI: remove immediately, roll back if server delete fails.
         setDeleting(true);
+        setConfirmDeleteGroup(null);
+        localChanges.current++;
+        setMessages(previous => previous.filter(row => !removedSet.has(row.uid)));
+        if (editingGroup?.some(item => removedSet.has(item.uid))) setEditingGroup(null);
+        banner(targetGroup.length > 1 ? `${targetGroup.length} photos deleted` : 'Message deleted');
         try {
-          for (const item of confirmDeleteGroup) {
-            await api('messages/' + item.uid, { method: 'DELETE' });
-          }
-          const removedSet = new Set(confirmDeleteGroup.map(item => item.uid));
-          localChanges.current++;
-          setMessages(previous => previous.filter(row => !removedSet.has(row.uid)));
-          if (editingGroup?.some(item => removedSet.has(item.uid))) setEditingGroup(null);
-          setConfirmDeleteGroup(null);
-          banner(confirmDeleteGroup.length > 1 ? `${confirmDeleteGroup.length} photos deleted` : 'Message deleted');
+          await Promise.all(targetGroup.map(item => api('messages/' + item.uid, { method: 'DELETE' })));
         } catch (err) {
-          banner((err as Error).message);
+          localChanges.current++;
+          setMessages(snapshot);
+          setEditingGroup(previousEdit);
+          banner((err as Error).message || 'Delete failed — restored message');
         } finally {
           setDeleting(false);
         }

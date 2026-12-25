@@ -13,6 +13,10 @@ create table if not exists public.messages (
   source_order integer
 );
 create index if not exists messages_timeline on public.messages (created_at, source_order, uid);
+-- Supports next_chat_id() prefix lookups (`WHERE id LIKE 'XX-%'`) without scanning the whole table.
+create index if not exists messages_id_prefix on public.messages (id text_pattern_ops);
+-- Composite index for category-filtered timeline queries.
+create index if not exists messages_category_timeline on public.messages (category, created_at desc);
 create table if not exists public.id_sequences (
   prefix text primary key,
   last_value integer not null
