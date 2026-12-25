@@ -322,13 +322,27 @@ final class ArchiveStore: ObservableObject {
 
     func deleteGroup(_ group: [Entry]) async throws {
         guard let client else { throw ArchiveError.session }
-        for entry in group {
-            try await client.delete(entry)
-        }
-        guard self.client?.token == client.token else { return }
         let removed = Set(group.map(\.uid))
+        let previousEntries = entries
         revision += 1
         entries.removeAll { removed.contains($0.uid) }
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { taskGroup in
+                for entry in group {
+                    taskGroup.addTask {
+                        try await client.delete(entry)
+                    }
+                }
+                try await taskGroup.waitForAll()
+            }
+        } catch {
+            if self.client?.token == client.token {
+                revision += 1
+                entries = previousEntries
+            }
+            throw error
+        }
+        guard self.client?.token == client.token else { return }
         for entry in group {
             images.removeObject(forKey: cacheKey(for: entry, full: false) as NSString)
             images.removeObject(forKey: cacheKey(for: entry, full: true) as NSString)
@@ -354,20 +368,35 @@ final class ArchiveStore: ObservableObject {
         let keptIds = Set(kept.map(\.uid))
         let removed = original.filter { !keptIds.contains($0.uid) }
 
-        // 1. Actually delete removed entries in the database.
-        for entry in removed {
-            try await client.delete(entry)
+        // 1. Actually delete removed entries in the database (in parallel).
+        if !removed.isEmpty {
+            try await withThrowingTaskGroup(of: Void.self) { taskGroup in
+                for entry in removed {
+                    taskGroup.addTask {
+                        try await client.delete(entry)
+                    }
+                }
+                try await taskGroup.waitForAll()
+            }
         }
         onProgress?(0.25)
 
-        // 2. Update caption & category on all kept entries in the database.
+        // 2. Update caption & category on all kept entries in the database (in parallel).
         var updatedMap: [String: Entry] = [:]
-        for entry in kept {
-            if entry.text != text || entry.category != category {
-                let updated = try await client.edit(entry, text: text, category: category)
-                updatedMap[updated.uid] = updated
-            } else {
-                updatedMap[entry.uid] = entry
+        let toEdit = kept.filter { $0.text != text || $0.category != category }
+        for entry in kept where entry.text == text && entry.category == category {
+            updatedMap[entry.uid] = entry
+        }
+        if !toEdit.isEmpty {
+            try await withThrowingTaskGroup(of: Entry.self) { taskGroup in
+                for entry in toEdit {
+                    taskGroup.addTask {
+                        try await client.edit(entry, text: text, category: category)
+                    }
+                }
+                for try await updated in taskGroup {
+                    updatedMap[updated.uid] = updated
+                }
             }
         }
         onProgress?(0.45)
