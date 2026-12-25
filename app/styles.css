@@ -204,6 +204,12 @@ h1, h2, p { margin: 0; }
 .filter-strip > div { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .filter-strip > div span { background: var(--pill); border-radius: 20px; padding: 3px 8px; font-size: 11px; }
 .filter-strip button { display: flex; align-items: center; gap: 5px; padding: 3px 6px; background: transparent; border: 0; color: var(--muted); font-size: 12px; }
+.filter-strip button.filter-chip {
+  background: var(--pill); color: var(--text); border-radius: 999px; padding: 3px 8px 3px 10px;
+  font-size: 11px; font-weight: 550; gap: 5px; transition: background .14s;
+}
+.filter-strip button.filter-chip:hover { background: var(--hover); }
+.filter-strip button.filter-chip svg { opacity: .65; }
 .filter-strip .clear-filters { margin-left: auto; }
 
 /* Feed fills full height so messages visibly pass behind both floating bars */

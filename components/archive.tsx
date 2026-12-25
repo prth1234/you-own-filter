@@ -1197,7 +1197,20 @@ function Chat({ initialMessages, loadError, dark, themeMode, setThemeMode, aiEna
         {filtering && <div className="filter-strip">
           {timeline ? <button onClick={() => { setTimeline(false); setHighlight(null); }}><ArrowLeft size={15} /> Back to matches</button>
             : <strong>{indexReady ? `${count(matches.length)} ${matches.length === 1 ? 'match' : 'matches'}` : historyUnavailable ? 'Results from recent messages' : 'Searching archive…'}</strong>}
-          <div>{kind !== 'all' && <span>{typeNames[kind]}</span>}{category !== 'all' && <span>{categories[category]}</span>}</div>
+          <div className="filter-chips">
+            {query.trim() && <button type="button" className="filter-chip" onClick={() => {
+              if (kind === 'all' && category === 'all') wantBottom.current = true;
+              setQuery(''); setTimeline(false);
+            }} aria-label={`Remove search filter ${query.trim()}`}>
+              “{query.trim()}” <X size={12} />
+            </button>}
+            {kind !== 'all' && <button type="button" className="filter-chip" onClick={() => selectKind('all')} aria-label={`Remove type filter ${typeNames[kind]}`}>
+              {typeNames[kind]} <X size={12} />
+            </button>}
+            {category !== 'all' && <button type="button" className="filter-chip" onClick={() => selectCategory('all')} aria-label={`Remove category filter ${categories[category]}`}>
+              {categories[category]} <X size={12} />
+            </button>}
+          </div>
           <button className="clear-filters" onClick={reset}>Clear <X size={14} /></button>
         </div>}
       </div>
