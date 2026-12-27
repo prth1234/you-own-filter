@@ -1445,7 +1445,7 @@ private struct PhotoLightboxView: View {
                 ForEach(Array(entries.enumerated()), id: \.element.uid) { index, entry in
                     Group {
                         if abs(index - currentIndex) <= 1 {
-                            PhotoLightboxPage(archive: archive, entry: entry, isActive: index == currentIndex)
+                            PhotoLightboxPage(archive: archive, entry: entry, isActive: index == currentIndex, onDismiss: { dismiss() })
                         } else {
                             Color.clear
                         }
@@ -1562,6 +1562,7 @@ private struct PhotoLightboxPage: View {
     @ObservedObject var archive: ArchiveStore
     let entry: Entry
     let isActive: Bool
+    let onDismiss: () -> Void
     @State private var image: UIImage?
     @State private var error: String?
 
@@ -1572,7 +1573,7 @@ private struct PhotoLightboxPage: View {
             ?? archive.cachedGridImage(entry)
         Group {
             if let initial {
-                ZoomPhoto(image: initial)
+                ZoomPhoto(image: initial, onDismiss: onDismiss)
             } else if let error {
                 ContentUnavailableView("Photo unavailable", systemImage: "exclamationmark.circle", description: Text(error))
             } else {

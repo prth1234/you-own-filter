@@ -1641,7 +1641,7 @@ private struct AttachmentViewer: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let image { ZoomPhoto(image: image) }
+                if let image { ZoomPhoto(image: image, onDismiss: { dismiss() }) }
                 else if let document { PDFDocumentView(document: document) }
                 else if let error { ContentUnavailableView("Attachment unavailable", systemImage: "exclamationmark.circle", description: Text(error)) }
                 else { ProgressView() }
@@ -1732,7 +1732,8 @@ private struct PDFDocumentView: UIViewRepresentable {
 
 struct ZoomPhoto: UIViewRepresentable {
     let image: UIImage
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    var onDismiss: (() -> Void)? = nil
+    func makeCoordinator() -> Coordinator { Coordinator(onDismiss: onDismiss) }
     func makeUIView(context: Context) -> UIScrollView {
         let scroll = UIScrollView()
         let imageView = context.coordinator.imageView
@@ -1751,15 +1752,64 @@ struct ZoomPhoto: UIViewRepresentable {
         scroll.minimumZoomScale = 1
         scroll.maximumZoomScale = 4
         scroll.delegate = context.coordinator
+        context.coordinator.scrollView = scroll
+
+        let dismissPan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleDismissPan(_:)))
+        dismissPan.delegate = context.coordinator
+        scroll.addGestureRecognizer(dismissPan)
         return scroll
     }
     func updateUIView(_ uiView: UIScrollView, context: Context) {
+        context.coordinator.onDismiss = onDismiss
         if context.coordinator.imageView.image !== image {
             context.coordinator.imageView.image = image
         }
     }
-    final class Coordinator: NSObject, UIScrollViewDelegate {
+    final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         let imageView = UIImageView()
+        weak var scrollView: UIScrollView?
+        var onDismiss: (() -> Void)?
+        init(onDismiss: (() -> Void)?) { self.onDismiss = onDismiss }
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard onDismiss != nil,
+                  let pan = gestureRecognizer as? UIPanGestureRecognizer,
+                  let scroll = scrollView,
+                  scroll.zoomScale <= 1.01 else { return false }
+            let v = pan.velocity(in: scroll)
+            return v.y > 0 && abs(v.y) > abs(v.x) * 1.15
+        }
+
+        @objc func handleDismissPan(_ pan: UIPanGestureRecognizer) {
+            guard let scroll = scrollView else { return }
+            let translation = pan.translation(in: scroll)
+            let velocity = pan.velocity(in: scroll)
+            switch pan.state {
+            case .changed:
+                let dy = max(0, translation.y)
+                let progress = min(1, dy / 320)
+                let scale = 1 - progress * 0.14
+                imageView.transform = CGAffineTransform(translationX: translation.x * 0.35, y: dy).scaledBy(x: scale, y: scale)
+                scroll.alpha = 1 - progress * 0.35
+            case .ended, .cancelled:
+                let shouldDismiss = translation.y > 90 || velocity.y > 700
+                if shouldDismiss, let onDismiss {
+                    UIView.animate(withDuration: 0.18, delay: 0, options: .curveEaseIn) {
+                        self.imageView.transform = CGAffineTransform(translationX: translation.x * 0.35, y: scroll.bounds.height * 0.65).scaledBy(x: 0.84, y: 0.84)
+                        scroll.alpha = 0
+                    } completion: { _ in
+                        onDismiss()
+                    }
+                } else {
+                    UIView.animate(withDuration: 0.28, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.2) {
+                        self.imageView.transform = .identity
+                        scroll.alpha = 1
+                    }
+                }
+            default:
+                break
+            }
+        }
     }
 }
