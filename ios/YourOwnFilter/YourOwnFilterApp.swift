@@ -33,6 +33,7 @@ final class ArchiveStore: ObservableObject {
     private var inflightGridImages: [String: Task<UIImage, Error>] = [:]
     private var prefetchGeneration = 0
     private var prefetchTask: Task<Void, Never>?
+    private var refreshTask: Task<Void, Never>?
     private var revision = 0
     private static let serverKey = "archive-server"
 
@@ -69,6 +70,8 @@ final class ArchiveStore: ObservableObject {
         if let client { SavedSession.clear(server: client.base) }
         prefetchTask?.cancel()
         prefetchTask = nil
+        refreshTask?.cancel()
+        refreshTask = nil
         for task in inflightImages.values { task.cancel() }
         inflightImages.removeAll()
         for task in inflightGridImages.values { task.cancel() }
@@ -85,42 +88,75 @@ final class ArchiveStore: ObservableObject {
     }
 
     func refresh() async {
-        guard let client, !loading else { return }
+        guard let client else { return }
+        if let existing = refreshTask {
+            await existing.value
+            return
+        }
+        let expectedToken = client.token
         let startingRevision = revision
         loading = true
         error = nil
-        defer { loading = false }
-        do {
-            if entries.isEmpty, !fullHistory {
-                let recent = try await client.entries(recent: true)
-                if startingRevision == revision {
-                    entries = recent
-                    warmRecentThumbnails(from: recent, count: 44)
-                }
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                self.loading = false
+                self.refreshTask = nil
             }
-            let all = try await client.entries(recent: false)
-            guard self.client?.token == client.token else { return }
-            if startingRevision == revision { entries = all }
-            else {
-                let newest = Dictionary(uniqueKeysWithValues: entries.map { ($0.uid, $0) })
-                let combined = Dictionary(uniqueKeysWithValues: all.map { ($0.uid, $0) })
-                    .merging(newest, uniquingKeysWith: { _, current in current })
-                entries = combined.values.sorted {
-                    if $0.date != $1.date { return $0.date < $1.date }
-                    if $0.sourceOrder != $1.sourceOrder { return ($0.sourceOrder ?? Int.max) < ($1.sourceOrder ?? Int.max) }
-                    return $0.uid < $1.uid
+            do {
+                if self.entries.isEmpty && !self.fullHistory {
+                    let recent = try await client.entries(recent: true)
+                    guard self.client?.token == expectedToken else { return }
+                    if startingRevision == self.revision {
+                        self.entries = recent
+                        self.warmRecentThumbnails(from: recent, count: 44)
+                    }
                 }
+                var loadedAll: [Entry]?
+                var lastError: Error?
+                for attempt in 0..<3 {
+                    do {
+                        loadedAll = try await client.entries(recent: false)
+                        break
+                    } catch ArchiveError.session {
+                        throw ArchiveError.session
+                    } catch {
+                        lastError = error
+                        if attempt < 2 {
+                            try? await Task.sleep(for: .milliseconds(700 * (attempt + 1)))
+                            guard self.client?.token == expectedToken else { return }
+                        }
+                    }
+                }
+                guard let all = loadedAll else {
+                    if let lastError { throw lastError }
+                    return
+                }
+                guard self.client?.token == expectedToken else { return }
+                if startingRevision == self.revision { self.entries = all }
+                else {
+                    let newest = Dictionary(uniqueKeysWithValues: self.entries.map { ($0.uid, $0) })
+                    let combined = Dictionary(uniqueKeysWithValues: all.map { ($0.uid, $0) })
+                        .merging(newest, uniquingKeysWith: { _, current in current })
+                    self.entries = combined.values.sorted {
+                        if $0.date != $1.date { return $0.date < $1.date }
+                        if $0.sourceOrder != $1.sourceOrder { return ($0.sourceOrder ?? Int.max) < ($1.sourceOrder ?? Int.max) }
+                        return $0.uid < $1.uid
+                    }
+                }
+                self.fullHistory = true
+                self.warmRecentThumbnails(from: self.entries, count: 52)
+            } catch ArchiveError.session {
+                guard self.client?.token == expectedToken else { return }
+                self.signOut()
+                self.error = "Your session expired. Sign in again."
+            } catch {
+                guard self.client?.token == expectedToken else { return }
+                self.error = error.localizedDescription
             }
-            fullHistory = true
-            warmRecentThumbnails(from: entries, count: 52)
-        } catch ArchiveError.session {
-            guard self.client?.token == client.token else { return }
-            signOut()
-            error = "Your session expired. Sign in again."
-        } catch {
-            guard !Task.isCancelled, self.client?.token == client.token else { return }
-            self.error = error.localizedDescription
         }
+        refreshTask = task
+        await task.value
     }
 
     private func cacheKey(for entry: Entry, full: Bool) -> String {

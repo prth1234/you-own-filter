@@ -261,6 +261,11 @@ struct PhotoLibraryView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomOverlay
         }
+        .task {
+            if !archive.fullHistory {
+                await archive.refresh()
+            }
+        }
         .fullScreenCover(item: $lightboxEntry) { entry in
             PhotoLightboxView(
                 archive: archive,
@@ -361,7 +366,7 @@ struct PhotoLibraryView: View {
                         .lineLimit(1)
                     Text(activeTab == .albums
                          ? "\(categoryCounts.count) \(categoryCounts.count == 1 ? "album" : "albums")"
-                         : "\(filteredPhotos.count) \(filteredPhotos.count == 1 ? "photo" : "photos")")
+                         : "\(filteredPhotos.count) \(filteredPhotos.count == 1 ? "photo" : "photos")" + (archive.fullHistory ? "" : " · Loading all…"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
