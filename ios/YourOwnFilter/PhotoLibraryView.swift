@@ -192,8 +192,8 @@ struct PhotoLibraryView: View {
     }
 
     private var topContentInset: CGFloat {
-        if activeTab == .albums { return 112 }
-        return showSearch ? 204 : 158
+        if activeTab == .albums { return 8 }
+        return 6
     }
 
     var body: some View {
@@ -212,7 +212,7 @@ struct PhotoLibraryView: View {
                         showBadges: showBadges,
                         showSectionHeaders: groupingMode == .byMonth,
                         topInset: topContentInset,
-                        bottomInset: 108,
+                        bottomInset: 12,
                         onZoomStep: { nextLevel in
                             zoomLevel = nextLevel
                             flashZoomHUD(nextLevel.label)
