@@ -592,7 +592,6 @@ private struct iMessageSendPill: View {
                                 endPoint: .bottom
                             )
                         )
-                        .shadow(color: Self.iMessageBlueBottom.opacity(0.34), radius: 6, y: 2)
                 } else {
                     Capsule(style: .continuous)
                         .fill(Color.primary.opacity(0.10))

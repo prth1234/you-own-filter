@@ -427,7 +427,6 @@ h1, h2, p { margin: 0; }
   opacity: 1;
   background: linear-gradient(180deg, var(--imessage-blue-top), var(--imessage-blue-bottom));
   color: #fff;
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--imessage-blue-bottom) 38%, transparent);
 }
 .send.send-ready:hover { filter: brightness(1.06); }
 .send.send-ready:active { transform: scale(.90); }
