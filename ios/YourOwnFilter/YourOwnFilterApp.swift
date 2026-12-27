@@ -28,7 +28,9 @@ final class ArchiveStore: ObservableObject {
     @Published private(set) var loading = false
     @Published var error: String?
     private let images = NSCache<NSString, UIImage>()
+    private let gridImages = NSCache<NSString, UIImage>()
     private var inflightImages: [String: Task<UIImage, Error>] = [:]
+    private var inflightGridImages: [String: Task<UIImage, Error>] = [:]
     private var prefetchGeneration = 0
     private var prefetchTask: Task<Void, Never>?
     private var revision = 0
@@ -46,6 +48,8 @@ final class ArchiveStore: ObservableObject {
     init() {
         images.totalCostLimit = 180_000_000
         images.countLimit = 450
+        gridImages.totalCostLimit = 90_000_000
+        gridImages.countLimit = 1400
         if let saved = try? ArchiveClient.address(defaultAddress), let token = SavedSession.read(server: saved) {
             client = ArchiveClient(base: saved, token: token)
         }
@@ -67,6 +71,8 @@ final class ArchiveStore: ObservableObject {
         prefetchTask = nil
         for task in inflightImages.values { task.cancel() }
         inflightImages.removeAll()
+        for task in inflightGridImages.values { task.cancel() }
+        inflightGridImages.removeAll()
         client = nil
         revision += 1
         entries = []
@@ -74,6 +80,7 @@ final class ArchiveStore: ObservableObject {
         fullHistory = false
         loading = false
         images.removeAllObjects()
+        gridImages.removeAllObjects()
         MediaDiskCache.clear()
     }
 
@@ -126,6 +133,47 @@ final class ArchiveStore: ObservableObject {
 
     func cachedImage(_ entry: Entry, full: Bool = false) -> UIImage? {
         images.object(forKey: cacheKey(for: entry, full: full) as NSString)
+    }
+
+    func cachedGridImage(_ entry: Entry) -> UIImage? {
+        gridImages.object(forKey: entry.uid as NSString)
+    }
+
+    func gridImage(_ entry: Entry) async throws -> UIImage {
+        guard let client else { throw ArchiveError.session }
+        if let cached = gridImages.object(forKey: entry.uid as NSString) { return cached }
+        if let existing = inflightGridImages[entry.uid] { return try await existing.value }
+
+        let expectedToken = client.token
+        let diskIdentifier = diskKey(for: entry, full: false, base: client.base)
+        let task = Task<UIImage, Error> {
+            let bytes: Data
+            if let cachedBytes = await Task.detached(priority: .userInitiated, operation: {
+                MediaDiskCache.read(diskIdentifier)
+            }).value {
+                bytes = cachedBytes
+            } else {
+                let fetched = try await client.media(entry, thumbnail: true)
+                Task.detached(priority: .utility) {
+                    MediaDiskCache.write(fetched, for: diskIdentifier)
+                }
+                bytes = fetched
+            }
+            return try await Task.detached(priority: .userInitiated) {
+                guard let image = decodeMediaImage(bytes, thumbnail: true, maxPixelSize: 260) else {
+                    throw ArchiveError.invalidResponse
+                }
+                return image
+            }.value
+        }
+        inflightGridImages[entry.uid] = task
+        defer { inflightGridImages[entry.uid] = nil }
+        let loaded = try await task.value
+        guard self.client?.token == expectedToken else { throw ArchiveError.session }
+        let scale = max(1, loaded.scale)
+        let pixelCost = Int(loaded.size.width * scale * loaded.size.height * scale * 4)
+        gridImages.setObject(loaded, forKey: entry.uid as NSString, cost: max(1, pixelCost))
+        return loaded
     }
 
     func image(_ entry: Entry, full: Bool) async throws -> UIImage {
@@ -346,6 +394,7 @@ final class ArchiveStore: ObservableObject {
         for entry in group {
             images.removeObject(forKey: cacheKey(for: entry, full: false) as NSString)
             images.removeObject(forKey: cacheKey(for: entry, full: true) as NSString)
+            gridImages.removeObject(forKey: entry.uid as NSString)
         }
     }
 
@@ -483,13 +532,13 @@ private final class UploadBatchTracker {
     }
 }
 
-private func decodeMediaImage(_ data: Data, thumbnail: Bool) -> UIImage? {
+private func decodeMediaImage(_ data: Data, thumbnail: Bool, maxPixelSize: Int = 720) -> UIImage? {
     if thumbnail, let source = CGImageSourceCreateWithData(data as CFData, nil) {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: 720,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
         ]
         if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
             let image = UIImage(cgImage: cgImage)
@@ -595,6 +644,7 @@ private struct Inbox: View {
     @State private var deleteError: String?
     @State private var shareItem: ShareItem?
     @State private var showSettingsMenu = false
+    @State private var showPhotoLibrary = false
     @State private var lastSent: String?
     @State private var timelineScroll = ScrollPosition(idType: String.self)
     @State private var timelinePosition: TimelinePosition = .latest
@@ -634,6 +684,13 @@ private struct Inbox: View {
         }
         .sheet(item: $shareItem) { ShareSheet(image: $0.image).presentationDetents([.medium, .large]) }
         .fullScreenCover(item: $selected) { AttachmentViewer(archive: archive, entry: $0) }
+        .fullScreenCover(isPresented: $showPhotoLibrary) {
+            PhotoLibraryView(archive: archive) { target in
+                searching = false
+                resetSearch()
+                jump = target.uid
+            }
+        }
         .confirmationDialog(
             (pendingDeleteGroup?.count ?? 0) > 1 ? "Delete \(pendingDeleteGroup?.count ?? 0) photos?" : "Delete message?",
             isPresented: Binding(get: { pendingDeleteGroup != nil }, set: { if !$0 { pendingDeleteGroup = nil } }),
@@ -691,6 +748,22 @@ private struct Inbox: View {
                 .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
 
                 HStack(spacing: 0) {
+                    Button {
+                        searching = false
+                        showPhotoLibrary = true
+                    } label: {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.system(size: 14, weight: .medium))
+                            .frame(width: 34, height: 40)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Photo library")
+
+                    Rectangle()
+                        .fill(.primary.opacity(0.11))
+                        .frame(width: 0.5, height: 18)
+
                     Menu {
                         Picker("Type", selection: $kind) {
                             Text("All messages").tag(nil as Entry.Kind?)
@@ -704,13 +777,13 @@ private struct Inbox: View {
                     } label: {
                         Image(systemName: "line.3.horizontal.decrease")
                             .font(.system(size: 15, weight: .medium))
-                            .frame(width: 36, height: 40)
+                            .frame(width: 34, height: 40)
                             .overlay(alignment: .topTrailing) {
                                 if hasActiveFacet {
                                     Circle()
                                         .fill(Color(red: 0.0, green: 0.478, blue: 1.0))
                                         .frame(width: 7, height: 7)
-                                        .offset(x: -7, y: 9)
+                                        .offset(x: -6, y: 9)
                                 }
                             }
                     }.accessibilityLabel("Browse filters")
@@ -722,7 +795,7 @@ private struct Inbox: View {
                     Button { showSettingsMenu = true } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 15, weight: .medium))
-                            .frame(width: 36, height: 40)
+                            .frame(width: 34, height: 40)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -1390,18 +1463,18 @@ private struct MessageMenuButton: View {
     }
 }
 
-private func redTrashImage() -> UIImage {
+func redTrashImage() -> UIImage {
     let config = UIImage.SymbolConfiguration(weight: .regular)
     let image = UIImage(systemName: "trash", withConfiguration: config) ?? UIImage()
     return image.withTintColor(.systemRed, renderingMode: .alwaysOriginal)
 }
 
-private struct ShareItem: Identifiable {
+struct ShareItem: Identifiable {
     let id = UUID()
     let image: UIImage
 }
 
-private struct ShareSheet: UIViewControllerRepresentable {
+struct ShareSheet: UIViewControllerRepresentable {
     let image: UIImage
     func makeUIViewController(context: Context) -> UIActivityViewController {
         UIActivityViewController(activityItems: [image], applicationActivities: nil)
@@ -1657,7 +1730,7 @@ private struct PDFDocumentView: UIViewRepresentable {
     func updateUIView(_ uiView: PDFView, context: Context) {}
 }
 
-private struct ZoomPhoto: UIViewRepresentable {
+struct ZoomPhoto: UIViewRepresentable {
     let image: UIImage
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> UIScrollView {

@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		13CFECAEF5FF18786AC62D59 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8BD360E9A20EB5808D0703DD /* Assets.xcassets */; };
 		17E9890C96CC2D49BA4B7867 /* ArchiveClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5FB579004A6B126CC57CBB9 /* ArchiveClient.swift */; };
+		4B991EFB1CDD05C780CDCE41 /* PhotoLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 992C57309616BD5337CC02EC /* PhotoLibraryView.swift */; };
 		4F15DFA71AA2CE77C9F48552 /* YourOwnFilterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68F1E503E1134413232D752B /* YourOwnFilterApp.swift */; };
 		515847E189E8E64308197723 /* keyword-rules.json in Resources */ = {isa = PBXBuildFile; fileRef = 8CF333F5A58688F1434D53D1 /* keyword-rules.json */; };
 		5A1195EDBAA22D72768F06A0 /* ArchiveFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4036B42EADF1C989BBB4808 /* ArchiveFlowTests.swift */; };
@@ -32,6 +33,7 @@
 		8BD360E9A20EB5808D0703DD /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8CF333F5A58688F1434D53D1 /* keyword-rules.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "keyword-rules.json"; sourceTree = "<group>"; };
 		920C1C65C8D29DB168A43ABE /* YourOwnFilterUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = YourOwnFilterUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		992C57309616BD5337CC02EC /* PhotoLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryView.swift; sourceTree = "<group>"; };
 		995E2D01BEE5A7A2093E448A /* Composer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Composer.swift; sourceTree = "<group>"; };
 		BBC6A670710BA3D9A1727C59 /* YourOwnFilter.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = YourOwnFilter.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D4036B42EADF1C989BBB4808 /* ArchiveFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveFlowTests.swift; sourceTree = "<group>"; };
@@ -74,6 +76,7 @@
 				F5FB579004A6B126CC57CBB9 /* ArchiveClient.swift */,
 				8BD360E9A20EB5808D0703DD /* Assets.xcassets */,
 				995E2D01BEE5A7A2093E448A /* Composer.swift */,
+				992C57309616BD5337CC02EC /* PhotoLibraryView.swift */,
 				68F1E503E1134413232D752B /* YourOwnFilterApp.swift */,
 			);
 			path = YourOwnFilter;
@@ -183,6 +186,7 @@
 			files = (
 				17E9890C96CC2D49BA4B7867 /* ArchiveClient.swift in Sources */,
 				DC9A55751D898B6EC1858489 /* Composer.swift in Sources */,
+				4B991EFB1CDD05C780CDCE41 /* PhotoLibraryView.swift in Sources */,
 				4F15DFA71AA2CE77C9F48552 /* YourOwnFilterApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
