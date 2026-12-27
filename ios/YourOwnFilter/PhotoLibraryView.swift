@@ -122,6 +122,7 @@ struct PhotoLibraryView: View {
     @State private var showBadges = true
     @State private var showSearch = false
     @State private var searchText = ""
+    @State private var headerHeight: CGFloat = 114
     @FocusState private var searchFocused: Bool
 
     @State private var zoomHUDText: String?
@@ -192,8 +193,7 @@ struct PhotoLibraryView: View {
     }
 
     private var topContentInset: CGFloat {
-        if activeTab == .albums { return 8 }
-        return 6
+        headerHeight + 6
     }
 
     var body: some View {
@@ -212,7 +212,7 @@ struct PhotoLibraryView: View {
                         showBadges: showBadges,
                         showSectionHeaders: groupingMode == .byMonth,
                         topInset: topContentInset,
-                        bottomInset: 12,
+                        bottomInset: 76,
                         onZoomStep: { nextLevel in
                             zoomLevel = nextLevel
                             flashZoomHUD(nextLevel.label)
@@ -588,6 +588,13 @@ struct PhotoLibraryView: View {
         }
         .padding(.top, 4)
         .padding(.bottom, 6)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { newHeight in
+            if abs(headerHeight - newHeight) > 0.5 {
+                headerHeight = newHeight
+            }
+        }
         .background(alignment: .top) {
             LinearGradient(
                 colors: [Color(uiColor: .systemBackground).opacity(0.55), .clear],
