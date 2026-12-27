@@ -2,20 +2,24 @@ import SwiftUI
 import UIKit
 
 enum PhotoZoomLevel: Int, CaseIterable, Identifiable {
-    case overview9 = 0
-    case compact7 = 1
-    case standard5 = 2
-    case medium3 = 3
-    case large2 = 4
-    case focus1 = 5
+    case overview11 = 0
+    case overview9 = 1
+    case compact7 = 2
+    case standard5 = 3
+    case medium4 = 4
+    case medium3 = 5
+    case large2 = 6
+    case focus1 = 7
 
     var id: Int { rawValue }
 
     var columns: Int {
         switch self {
+        case .overview11: 11
         case .overview9: 9
         case .compact7: 7
         case .standard5: 5
+        case .medium4: 4
         case .medium3: 3
         case .large2: 2
         case .focus1: 1
@@ -24,8 +28,9 @@ enum PhotoZoomLevel: Int, CaseIterable, Identifiable {
 
     var spacing: CGFloat {
         switch self {
+        case .overview11: 1.0
         case .overview9, .compact7: 1.5
-        case .standard5, .medium3: 2.0
+        case .standard5, .medium4, .medium3: 2.0
         case .large2: 4.0
         case .focus1: 12.0
         }
@@ -33,7 +38,7 @@ enum PhotoZoomLevel: Int, CaseIterable, Identifiable {
 
     var horizontalInset: CGFloat {
         switch self {
-        case .overview9, .compact7, .standard5, .medium3: 0
+        case .overview11, .overview9, .compact7, .standard5, .medium4, .medium3: 0
         case .large2: 6
         case .focus1: 14
         }
@@ -41,7 +46,7 @@ enum PhotoZoomLevel: Int, CaseIterable, Identifiable {
 
     var cornerRadius: CGFloat {
         switch self {
-        case .overview9, .compact7, .standard5, .medium3: 0
+        case .overview11, .overview9, .compact7, .standard5, .medium4, .medium3: 0
         case .large2: 8
         case .focus1: 14
         }
@@ -57,9 +62,11 @@ enum PhotoZoomLevel: Int, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
+        case .overview11: "11× Overview"
         case .overview9: "9× Overview"
         case .compact7: "7× Compact"
         case .standard5: "5× Library"
+        case .medium4: "4× Grid"
         case .medium3: "3× Grid"
         case .large2: "2× Large"
         case .focus1: "1× Detail"
@@ -186,7 +193,7 @@ struct PhotoLibraryView: View {
 
     private var topContentInset: CGFloat {
         if activeTab == .albums { return 68 }
-        return showSearch ? 156 : 106
+        return showSearch ? 162 : 114
     }
 
     var body: some View {
@@ -462,24 +469,114 @@ struct PhotoLibraryView: View {
             }
 
             if activeTab == .library {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 7) {
-                        categoryChip(title: "All", count: allPhotos.count, active: selectedCategory == nil) {
+                HStack(spacing: 6) {
+                    // Fixed "All Categories" picker so every filter is always discoverable with counts.
+                    Menu {
+                        Button {
                             selectedCategory = nil
+                        } label: {
+                            HStack {
+                                Text("All Photos (\(allPhotos.count))")
+                                if selectedCategory == nil { Image(systemName: "checkmark") }
+                            }
                         }
+                        Divider()
                         ForEach(categoryCounts, id: \.code) { item in
-                            categoryChip(
-                                title: ArchiveCategories.name(item.code),
-                                count: item.count,
-                                active: selectedCategory == item.code
-                            ) {
+                            Button {
                                 selectedCategory = (selectedCategory == item.code) ? nil : item.code
+                            } label: {
+                                HStack {
+                                    Text("\(ArchiveCategories.name(item.code)) (\(item.count))")
+                                    if selectedCategory == item.code { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "line.3.horizontal.decrease")
+                                .font(.system(size: 11, weight: .bold))
+                            Text("\(categoryCounts.count)")
+                                .font(.caption2.weight(.bold))
+                        }
+                        .foregroundStyle(selectedCategory != nil ? .white : .primary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background {
+                            if selectedCategory != nil {
+                                Capsule().fill(Color(red: 0.0, green: 0.478, blue: 1.0))
+                            } else {
+                                Capsule().fill(.ultraThinMaterial)
+                            }
+                        }
+                        .overlay {
+                            if selectedCategory == nil {
+                                Capsule().strokeBorder(.primary.opacity(0.14), lineWidth: 0.5)
                             }
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 2)
+                    .accessibilityLabel("Browse all category filters")
+
+                    ScrollViewReader { proxy in
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 7) {
+                                categoryChip(
+                                    title: "All",
+                                    count: allPhotos.count,
+                                    active: selectedCategory == nil,
+                                    removable: false
+                                ) {
+                                    selectedCategory = nil
+                                }
+                                .id("ALL")
+
+                                // Pin the currently active category right after "All" so its highlight is never hidden off-screen.
+                                if let activeCode = selectedCategory,
+                                   let activeItem = categoryCounts.first(where: { $0.code == activeCode }) {
+                                    categoryChip(
+                                        title: ArchiveCategories.name(activeItem.code),
+                                        count: activeItem.count,
+                                        active: true,
+                                        removable: true
+                                    ) {
+                                        selectedCategory = nil
+                                    }
+                                    .id(activeItem.code)
+                                }
+
+                                ForEach(categoryCounts.filter { $0.code != selectedCategory }, id: \.code) { item in
+                                    categoryChip(
+                                        title: ArchiveCategories.name(item.code),
+                                        count: item.count,
+                                        active: false,
+                                        removable: false
+                                    ) {
+                                        selectedCategory = item.code
+                                    }
+                                    .id(item.code)
+                                }
+                            }
+                            .padding(.trailing, 18)
+                            .padding(.vertical, 2)
+                        }
+                        .mask(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .black, location: 0),
+                                    .init(color: .black, location: 0.88),
+                                    .init(color: .clear, location: 1.0),
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .onChange(of: selectedCategory) { _, newValue in
+                            withAnimation(.snappy(duration: 0.24)) {
+                                proxy.scrollTo(newValue ?? "ALL", anchor: .leading)
+                            }
+                        }
+                    }
                 }
+                .padding(.horizontal, 12)
             }
         }
         .padding(.top, 4)
@@ -495,7 +592,7 @@ struct PhotoLibraryView: View {
         }
     }
 
-    private func categoryChip(title: String, count: Int, active: Bool, action: @escaping () -> Void) -> some View {
+    private func categoryChip(title: String, count: Int, active: Bool, removable: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Text(title)
@@ -503,6 +600,11 @@ struct PhotoLibraryView: View {
                 Text("\(count)")
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(active ? .white.opacity(0.85) : .secondary)
+                if removable {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.9))
+                }
             }
             .foregroundStyle(active ? .white : .primary)
             .padding(.horizontal, 11)
@@ -575,8 +677,8 @@ struct PhotoLibraryView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(zoomLevel == .overview9)
-                    .opacity(zoomLevel == .overview9 ? 0.35 : 1)
+                    .disabled(zoomLevel == .overview11)
+                    .opacity(zoomLevel == .overview11 ? 0.35 : 1)
                     .accessibilityLabel("Zoom out gallery")
 
                     Rectangle()
@@ -754,13 +856,15 @@ private struct PhotoLibraryCollectionView: UIViewRepresentable {
 
         coordinator.parent = self
 
-        let insets = UIEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0)
+        let resolvedTop = topInset + collectionView.safeAreaInsets.top
+        let resolvedBottom = bottomInset + collectionView.safeAreaInsets.bottom
+        let insets = UIEdgeInsets(top: resolvedTop, left: 0, bottom: resolvedBottom, right: 0)
         if collectionView.contentInset != insets {
-            let atTop = collectionView.contentOffset.y <= -collectionView.contentInset.top + 4
+            let atTop = collectionView.contentOffset.y <= -collectionView.contentInset.top + 8
             collectionView.contentInset = insets
             collectionView.verticalScrollIndicatorInsets = insets
             if atTop {
-                collectionView.contentOffset = CGPoint(x: 0, y: -topInset)
+                collectionView.contentOffset = CGPoint(x: 0, y: -resolvedTop)
             }
         }
 
@@ -870,7 +974,7 @@ private struct PhotoLibraryCollectionView: UIViewRepresentable {
             case .changed:
                 guard !isTransitioningLayout else { return }
                 let scale = gesture.scale
-                if scale < 0.78 {
+                if scale < 0.88 {
                     let next = parent.zoomLevel.zoomedOut
                     if next != parent.zoomLevel {
                         let midpoint = gesture.location(in: collectionView)
@@ -879,7 +983,7 @@ private struct PhotoLibraryCollectionView: UIViewRepresentable {
                         transitionLayout(to: next, showHeaders: parent.showSectionHeaders, anchorPoint: midpoint)
                         parent.onZoomStep(next)
                     }
-                } else if scale > 1.28 {
+                } else if scale > 1.13 {
                     let next = parent.zoomLevel.zoomedIn
                     if next != parent.zoomLevel {
                         let midpoint = gesture.location(in: collectionView)
@@ -915,28 +1019,39 @@ private struct PhotoLibraryCollectionView: UIViewRepresentable {
             }()
 
             let newLayout = PhotoLibraryCollectionView.makeLayout(for: nextLevel, showHeaders: showHeaders)
-            collectionView.setCollectionViewLayout(newLayout, animated: true) { [weak self, weak collectionView] _ in
-                self?.isTransitioningLayout = false
-                guard let self, let collectionView else { return }
-                // Refresh visible cells so resolution, corner radius, and captions match the new zoom level.
-                for cell in collectionView.visibleCells {
-                    if let gridCell = cell as? PhotoGridCell, let indexPath = collectionView.indexPath(for: cell),
-                       let entry = self.entry(at: indexPath) {
-                        gridCell.configure(
-                            archive: self.parent.archive,
-                            entry: entry,
-                            zoomLevel: nextLevel,
-                            cropMode: self.parent.cropMode,
-                            showBadges: self.parent.showBadges
-                        )
+            UIView.animate(
+                withDuration: 0.30,
+                delay: 0,
+                usingSpringWithDamping: 0.86,
+                initialSpringVelocity: 0.35,
+                options: [.allowUserInteraction, .beginFromCurrentState]
+            ) {
+                collectionView.setCollectionViewLayout(newLayout, animated: true) { [weak self, weak collectionView] _ in
+                    guard let self, let collectionView else { return }
+                    for cell in collectionView.visibleCells {
+                        if let gridCell = cell as? PhotoGridCell, let indexPath = collectionView.indexPath(for: cell),
+                           let entry = self.entry(at: indexPath) {
+                            gridCell.configure(
+                                archive: self.parent.archive,
+                                entry: entry,
+                                zoomLevel: nextLevel,
+                                cropMode: self.parent.cropMode,
+                                showBadges: self.parent.showBadges
+                            )
+                        }
                     }
                 }
+                if let anchorIndexPath,
+                   anchorIndexPath.section < collectionView.numberOfSections,
+                   anchorIndexPath.item < collectionView.numberOfItems(inSection: anchorIndexPath.section) {
+                    collectionView.scrollToItem(at: anchorIndexPath, at: .centeredVertically, animated: false)
+                }
+                collectionView.layoutIfNeeded()
             }
 
-            if let anchorIndexPath,
-               anchorIndexPath.section < collectionView.numberOfSections,
-               anchorIndexPath.item < collectionView.numberOfItems(inSection: anchorIndexPath.section) {
-                collectionView.scrollToItem(at: anchorIndexPath, at: .centeredVertically, animated: true)
+            // Unlock quickly so one smooth continuous pinch can glide across multiple zoom steps.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in
+                self?.isTransitioningLayout = false
             }
         }
 
@@ -1327,9 +1442,15 @@ private struct PhotoLightboxView: View {
             Color(uiColor: .systemBackground).ignoresSafeArea()
 
             TabView(selection: $currentUID) {
-                ForEach(entries) { entry in
-                    PhotoLightboxPage(archive: archive, entry: entry)
-                        .tag(entry.uid)
+                ForEach(Array(entries.enumerated()), id: \.element.uid) { index, entry in
+                    Group {
+                        if abs(index - currentIndex) <= 1 {
+                            PhotoLightboxPage(archive: archive, entry: entry, isActive: index == currentIndex)
+                        } else {
+                            Color.clear
+                        }
+                    }
+                    .tag(entry.uid)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -1440,6 +1561,7 @@ private struct PhotoLightboxView: View {
 private struct PhotoLightboxPage: View {
     @ObservedObject var archive: ArchiveStore
     let entry: Entry
+    let isActive: Bool
     @State private var image: UIImage?
     @State private var error: String?
 
@@ -1458,7 +1580,7 @@ private struct PhotoLightboxPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: entry.uid) {
+        .task(id: "\(entry.uid)|\(isActive)") {
             if let full = archive.cachedImage(entry, full: true) {
                 image = full
                 return
@@ -1466,10 +1588,15 @@ private struct PhotoLightboxPage: View {
             if image == nil, let cached = archive.cachedImage(entry, full: false) ?? archive.cachedGridImage(entry) {
                 image = cached
             }
+            // Only let the active photo hit the network immediately; adjacent neighbors wait briefly.
+            if !isActive {
+                try? await Task.sleep(for: .milliseconds(250))
+                if Task.isCancelled { return }
+            }
             do {
                 image = try await archive.image(entry, full: true)
             } catch {
-                if image == nil { self.error = error.localizedDescription }
+                if image == nil && isActive { self.error = error.localizedDescription }
             }
         }
     }
