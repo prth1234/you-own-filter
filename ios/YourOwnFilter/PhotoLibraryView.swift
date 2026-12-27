@@ -192,8 +192,8 @@ struct PhotoLibraryView: View {
     }
 
     private var topContentInset: CGFloat {
-        if activeTab == .albums { return 68 }
-        return showSearch ? 162 : 114
+        if activeTab == .albums { return 112 }
+        return showSearch ? 204 : 158
     }
 
     var body: some View {
@@ -346,107 +346,109 @@ struct PhotoLibraryView: View {
     }
 
     private var topOverlay: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 38, height: 38)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .overlay { Circle().strokeBorder(.primary.opacity(0.13), lineWidth: 0.5) }
-                        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Back to chat")
-
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(activeTab == .albums ? "Albums" : (selectedCategory.map(ArchiveCategories.name) ?? "Photos"))
-                        .font(.headline.weight(.semibold))
+                    Text(activeTab == .albums ? "Albums" : (selectedCategory.map(ArchiveCategories.name) ?? "Library"))
+                        .font(.system(size: 34, weight: .bold))
+                        .tracking(-0.6)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                     Text(activeTab == .albums
-                         ? "\(categoryCounts.count) \(categoryCounts.count == 1 ? "album" : "albums")"
-                         : "\(filteredPhotos.count) \(filteredPhotos.count == 1 ? "photo" : "photos")" + (archive.fullHistory ? "" : " · Loading all…"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                         ? "\(categoryCounts.count) \(categoryCounts.count == 1 ? "Album" : "Albums")"
+                         : "\(filteredPhotos.count.formatted()) \(filteredPhotos.count == 1 ? "Photo" : "Photos")" + (archive.fullHistory ? "" : " · Syncing…"))
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.primary.opacity(0.92))
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay { Capsule().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5) }
+                .padding(.top, 2)
 
-                Spacer(minLength: 4)
+                Spacer(minLength: 8)
 
-                if activeTab == .library {
-                    HStack(spacing: 0) {
-                        Button {
-                            withAnimation(.snappy(duration: 0.22)) {
-                                showSearch.toggle()
-                                if !showSearch {
-                                    searchText = ""
-                                    searchFocused = false
-                                } else {
-                                    searchFocused = true
+                HStack(spacing: 8) {
+                    if activeTab == .library {
+                        HStack(spacing: 0) {
+                            Button {
+                                withAnimation(.snappy(duration: 0.22)) {
+                                    showSearch.toggle()
+                                    if !showSearch {
+                                        searchText = ""
+                                        searchFocused = false
+                                    } else {
+                                        searchFocused = true
+                                    }
                                 }
+                            } label: {
+                                Image(systemName: showSearch ? "xmark" : "magnifyingglass")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .frame(width: 36, height: 38)
+                                    .contentShape(Rectangle())
                             }
-                        } label: {
-                            Image(systemName: showSearch ? "xmark" : "magnifyingglass")
-                                .font(.system(size: 14, weight: .medium))
-                                .frame(width: 36, height: 38)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(showSearch ? "Close photo search" : "Search photos")
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(showSearch ? "Close photo search" : "Search photos")
 
-                        Rectangle()
-                            .fill(.primary.opacity(0.11))
-                            .frame(width: 0.5, height: 18)
+                            Rectangle()
+                                .fill(.primary.opacity(0.11))
+                                .frame(width: 0.5, height: 18)
 
-                        Menu {
-                            Picker("Sort", selection: $sortOrder) {
-                                ForEach(PhotoSortOrder.allCases, id: \.self) { order in
-                                    Text(order.rawValue).tag(order)
+                            Menu {
+                                Picker("Sort", selection: $sortOrder) {
+                                    ForEach(PhotoSortOrder.allCases, id: \.self) { order in
+                                        Text(order.rawValue).tag(order)
+                                    }
                                 }
-                            }
-                            Picker("Grouping", selection: $groupingMode) {
-                                ForEach(PhotoGroupingMode.allCases, id: \.self) { mode in
-                                    Text(mode.rawValue).tag(mode)
+                                Picker("Grouping", selection: $groupingMode) {
+                                    ForEach(PhotoGroupingMode.allCases, id: \.self) { mode in
+                                        Text(mode.rawValue).tag(mode)
+                                    }
                                 }
-                            }
-                            Picker("Grid Crop", selection: $cropMode) {
-                                ForEach(PhotoCropMode.allCases, id: \.self) { mode in
-                                    Text(mode.rawValue).tag(mode)
+                                Picker("Grid Crop", selection: $cropMode) {
+                                    ForEach(PhotoCropMode.allCases, id: \.self) { mode in
+                                        Text(mode.rawValue).tag(mode)
+                                    }
                                 }
-                            }
-                            Picker("Grid Density", selection: $zoomLevel) {
-                                ForEach(PhotoZoomLevel.allCases) { level in
-                                    Text(level.label).tag(level)
+                                Picker("Grid Density", selection: $zoomLevel) {
+                                    ForEach(PhotoZoomLevel.allCases) { level in
+                                        Text(level.label).tag(level)
+                                    }
                                 }
-                            }
-                            Divider()
-                            Toggle("Show Labels in Large View", isOn: $showBadges)
-                            if selectedCategory != nil || !searchText.isEmpty {
                                 Divider()
-                                Button("Reset Filters") {
-                                    selectedCategory = nil
-                                    searchText = ""
+                                Toggle("Show Labels in Large View", isOn: $showBadges)
+                                if selectedCategory != nil || !searchText.isEmpty {
+                                    Divider()
+                                    Button("Reset Filters") {
+                                        selectedCategory = nil
+                                        searchText = ""
+                                    }
                                 }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .frame(width: 36, height: 38)
+                                    .contentShape(Rectangle())
                             }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 15, weight: .medium))
-                                .frame(width: 36, height: 38)
-                                .contentShape(Rectangle())
+                            .accessibilityLabel("Photo library options")
                         }
-                        .accessibilityLabel("Photo library options")
+                        .foregroundStyle(.primary)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay { Capsule().strokeBorder(.primary.opacity(0.13), lineWidth: 0.5) }
+                        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
                     }
-                    .foregroundStyle(.primary)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay { Capsule().strokeBorder(.primary.opacity(0.13), lineWidth: 0.5) }
-                    .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 38, height: 38)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay { Circle().strokeBorder(.primary.opacity(0.13), lineWidth: 0.5) }
+                            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back to chat")
                 }
+                .padding(.top, 4)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 14)
 
             if activeTab == .library && showSearch {
                 HStack(spacing: 8) {
