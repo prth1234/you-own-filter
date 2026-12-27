@@ -53,6 +53,9 @@ final class ArchiveStore: ObservableObject {
         gridImages.countLimit = 1400
         if let saved = try? ArchiveClient.address(defaultAddress), let token = SavedSession.read(server: saved) {
             client = ArchiveClient(base: saved, token: token)
+            if let cached = EntriesDiskCache.read(for: saved), !cached.isEmpty {
+                entries = cached
+            }
         }
     }
 
@@ -67,7 +70,10 @@ final class ArchiveStore: ObservableObject {
     }
 
     func signOut() {
-        if let client { SavedSession.clear(server: client.base) }
+        if let client {
+            SavedSession.clear(server: client.base)
+            EntriesDiskCache.clear(for: client.base)
+        }
         prefetchTask?.cancel()
         prefetchTask = nil
         refreshTask?.cancel()
@@ -107,11 +113,11 @@ final class ArchiveStore: ObservableObject {
                 if self.entries.isEmpty && !self.fullHistory {
                     let recent = try await client.entries(recent: true)
                     guard self.client?.token == expectedToken else { return }
-                    if startingRevision == self.revision {
+                    if startingRevision == self.revision && self.entries.isEmpty {
                         self.entries = recent
-                        self.warmRecentThumbnails(from: recent, count: 44)
                     }
                 }
+                // Fetch the full index BEFORE kicking off thumbnail prefetch so images never starve it.
                 var loadedAll: [Entry]?
                 var lastError: Error?
                 for attempt in 0..<3 {
@@ -133,19 +139,26 @@ final class ArchiveStore: ObservableObject {
                     return
                 }
                 guard self.client?.token == expectedToken else { return }
-                if startingRevision == self.revision { self.entries = all }
-                else {
+                let resolvedEntries: [Entry]
+                if startingRevision == self.revision {
+                    resolvedEntries = all
+                } else {
                     let newest = Dictionary(uniqueKeysWithValues: self.entries.map { ($0.uid, $0) })
                     let combined = Dictionary(uniqueKeysWithValues: all.map { ($0.uid, $0) })
                         .merging(newest, uniquingKeysWith: { _, current in current })
-                    self.entries = combined.values.sorted {
+                    resolvedEntries = combined.values.sorted {
                         if $0.date != $1.date { return $0.date < $1.date }
                         if $0.sourceOrder != $1.sourceOrder { return ($0.sourceOrder ?? Int.max) < ($1.sourceOrder ?? Int.max) }
                         return $0.uid < $1.uid
                     }
                 }
+                self.entries = resolvedEntries
                 self.fullHistory = true
-                self.warmRecentThumbnails(from: self.entries, count: 52)
+                let base = client.base
+                Task.detached(priority: .utility) {
+                    EntriesDiskCache.write(resolvedEntries, for: base)
+                }
+                self.warmRecentThumbnails(from: resolvedEntries, count: 52)
             } catch ArchiveError.session {
                 guard self.client?.token == expectedToken else { return }
                 self.signOut()

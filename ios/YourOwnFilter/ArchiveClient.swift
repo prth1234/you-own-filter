@@ -113,6 +113,29 @@ enum ArchiveError: LocalizedError {
     }
 }
 
+enum EntriesDiskCache {
+    private static func fileURL(for base: URL) -> URL? {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let digest = SHA256.hash(data: Data(base.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+        return caches.appendingPathComponent("entries-cache-\(digest.prefix(16)).json")
+    }
+
+    static func read(for base: URL) -> [Entry]? {
+        guard let url = fileURL(for: base), let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode([Entry].self, from: data)
+    }
+
+    static func write(_ entries: [Entry], for base: URL) {
+        guard let url = fileURL(for: base), let data = try? JSONEncoder().encode(entries) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    static func clear(for base: URL) {
+        guard let url = fileURL(for: base) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+}
+
 enum MediaDiskCache {
     private static var directory: URL? {
         guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
